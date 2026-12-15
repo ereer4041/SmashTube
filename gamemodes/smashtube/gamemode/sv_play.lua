@@ -105,21 +105,26 @@ local function release(p,mode,force)
     clearCharge(p)
     local eye,a=p:EyePos(),p:EyeAngles()
     local d,r=p:GetNW2Vector("st.offset"),p:GetNW2Vector("st.rotation")
-    local goal=ST.GripTarget(eye,a,d,mode=="gesture")
-    local box=Vector(3.6,3.6,3.6)
-    local tr=util.TraceHull({start=eye,endpos=goal,mins=-box,maxs=box,filter=p,mask=MASK_SOLID})
-    if tr.StartSolid or tr.HitPos:DistToSqr(eye)<25 then return end
+    local pos,velocity,spin
+    if mode=="throw" then
+        pos,velocity,spin=ST.ThrowPlan(p,force)
+        if not pos then return end
+    else
+        local goal=ST.GripTarget(eye,a,d,mode=="gesture")
+        local box=Vector(3.6,3.6,3.6)
+        local tr=util.TraceHull({start=eye,endpos=goal,mins=-box,maxs=box,filter=p,mask=MASK_SOLID})
+        if tr.StartSolid or tr.HitPos:DistToSqr(eye)<25 then return end
+        pos,velocity,spin=tr.HitPos,p:GetVelocity(),Vector(20,25,5)
+    end
     local phone=ents.Create("st_handset")
     if not IsValid(phone) then return end
     local rot=Angle(a.p+10+r.x*44,a.y+13+r.y*60,-5)
     phone:SetOwner(p)
-    phone:SetPos(tr.HitPos)
+    phone:SetPos(pos)
     phone:SetAngles(rot:Right():AngleEx(-rot:Forward()))
     phone:Spawn()
     local phys=phone:GetPhysicsObject()
     if not IsValid(phys) then phone:Remove() return end
-    local velocity=p:GetVelocity()
-    local spin=Vector(20,25,5)
     if mode=="gesture" then
         velocity=velocity+force.velocity
         spin=force.spin
@@ -130,9 +135,6 @@ local function release(p,mode,force)
     elseif mode=="toss" then
         velocity=velocity+Vector(0,0,295)
         spin=Vector(370,0,22)
-    elseif mode=="throw" then
-        velocity=velocity+a:Forward()*(275+force*560)+Vector(0,0,92)
-        spin=Vector(280+force*510,75,90)
     end
     phys:SetVelocity(velocity)
     phys:AddAngleVelocity(spin)
@@ -175,11 +177,15 @@ hook.Add("KeyPress","ST.Play",function(p,key)
         p.STResetAt=CurTime()+1
     elseif key==IN_USE then
         grab(p)
-    elseif p:GetInfoNum("st_classic",0)==1 and held(p) and not p.STAction and not p.STSwing and not p:KeyDown(IN_WALK) then
-        if key==IN_ATTACK then
+    elseif key==IN_ATTACK2 and p.STCharge then
+        clearCharge(p)
+    elseif held(p) and not p.STAction and not p.STSwing then
+        local classic=p:GetInfoNum("st_classic",0)==1
+        if key==IN_ATTACK and (classic or p:GetInfoNum("st_swipe",0)==0)
+            and not p:KeyDown(IN_ATTACK2) and not (classic and p:KeyDown(IN_WALK)) then
             p.STCharge=CurTime()
             p:SetNW2Float("st.charge",p.STCharge)
-        elseif key==IN_ATTACK2 then
+        elseif key==IN_ATTACK2 and classic and not p:KeyDown(IN_WALK) then
             release(p,"toss")
         end
     end
@@ -187,9 +193,10 @@ end)
 
 hook.Add("KeyRelease","ST.Throw",function(p,key)
     if key~=IN_ATTACK or not p.STCharge then return end
-    local force=math.Clamp((CurTime()-p.STCharge)/0.85,0,1)
+    local power=ST.ThrowPower(CurTime()-p.STCharge)
     clearCharge(p)
-    if p:GetInfoNum("st_classic",0)==1 and not p:KeyDown(IN_WALK) then release(p,"throw",force) end
+    if p:GetInfoNum("st_classic",0)==1 and p:KeyDown(IN_WALK) then return end
+    if not p:KeyDown(IN_ATTACK2) then release(p,"throw",power) end
 end)
 
 util.AddNetworkString("SmashTube.Drop")
@@ -301,7 +308,7 @@ end)
 -- movement into a surface can damage the device. Rotation alone never counts.
 local sweepBox=Vector(1.65,1.65,2.85)
 function ST.Sweep(p,d,now)
-    if not held(p) or p.STAction or p.STSwing or p:GetInfoNum("st_classic",0)==1 then return end
+    if not held(p) or p.STCharge or p.STAction or p.STSwing or p:GetInfoNum("st_classic",0)==1 then return end
     local eye,a=p:EyePos(),p:EyeAngles()
     local prev=p.STPreviousHand
     local goal=ST.GripTarget(eye,a,d,true)
@@ -348,6 +355,7 @@ function ST.Gesture(p,toss,x,y,d,armed)
         or now<(p.STNextGesture or 0) or now<(p.STRebound or 0) then return end
     p.STNextGesture=now+0.12
     if toss then release(p,"toss") return end
+    if p:GetInfoNum("st_swipe",0)~=1 then return end
     local velocity,spin=ST.SwipeVelocity(p:EyeAngles(),x,y,armed)
     if not velocity then return end
     if armed and y < -105 and -y > math.abs(x)*0.45 then d=Vector(0.18,0.12,0) end

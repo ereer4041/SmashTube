@@ -5,7 +5,7 @@ GM.Author = "SmashTube"
 GM.Website = "https://github.com/ereer4041/SmashTube"
 
 SmashTube = SmashTube or {}
-SmashTube.Version = "0.0.2-dev.6"
+SmashTube.Version = "0.0.2-dev.7"
 
 function SmashTube.CanReach(ply, phone)
     local eye = ply:EyePos()
@@ -16,6 +16,44 @@ function SmashTube.CanReach(ply, phone)
 end
 
 local ST = SmashTube
+-- View aim, strength and launch point are shared by the preview and server.
+ST.ChargeTime=1.15
+function ST.ThrowPower(elapsed)
+    local t=math.Clamp(elapsed/ST.ChargeTime,0,1)
+    return t*(0.38+0.62*t)
+end
+
+local launchHull=Vector(3.6,3.6,3.6)
+function ST.ThrowPlan(p,power)
+    local eye,a=p:EyePos(),p:EyeAngles()
+    local goal=eye+a:Forward()*18+a:Right()*4-a:Up()*2.5
+    local tr=util.TraceHull({start=eye,endpos=goal,mins=-launchHull,maxs=launchHull,filter=p,mask=MASK_SOLID})
+    if tr.StartSolid or tr.HitPos:DistToSqr(eye)<25 then return end
+    local speed=32+803*power
+    local v=p:GetVelocity()+a:Forward()*speed
+    local spin=Vector(50+720*power,12+60*power,18+75*power)
+    return tr.HitPos,v,spin
+end
+
+-- Sweep short sections of the flight. VPhysics handles the actual impacts.
+local radius=Vector(2,2,2)
+function ST.Flight(p,pos,velocity)
+    local points={pos}
+    local gravity=physenv.GetGravity()
+    local args={filter=p,mins=-radius,maxs=radius,mask=MASK_SOLID}
+    for i=1,100 do
+        local dt=i<=6 and 0.009 or i<=37 and 0.045 or 0.09
+        local nextV=velocity*(1-0.1*dt)+gravity*dt
+        args.start=pos
+        args.endpos=pos+(velocity+nextV)*(dt*0.5)
+        local tr=util.TraceHull(args)
+        pos,velocity=tr.HitPos,nextV
+        points[#points+1]=pos
+        if tr.Hit then return points,not tr.HitSky and not tr.StartSolid end
+    end
+    return points,false
+end
+
 -- Gestures use a short time window, independent of render and packet rates.
 ST.ThrowThreshold = 116
 ST.ThrowCap = 620

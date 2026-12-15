@@ -12,6 +12,8 @@ function ST.Active(ply)
 end
 
 local classic=CreateClientConVar("st_classic","0",true,true,"Classic Alt grip controls",0,1)
+local swipe=CreateClientConVar("st_swipe","0",true,true,"Throw by mouse swipe instead of holding left click",0,1)
+function ST.SwipeMode() return swipe:GetBool() and not ST.Classic() end
 local gain=CreateClientConVar("st_hand_gain","1",true,false,"Hand gesture sensitivity",0.25,3)
 local camera=CreateClientConVar("st_camera","1",true,false,"Camera follow and sway",0,1)
 local function available()
@@ -26,7 +28,7 @@ end
 function ST.Editing()
     if not available() then return false end
     if ST.Classic() then return input.IsKeyDown(KEY_LALT) end
-    return input.IsMouseDown(MOUSE_LEFT) or input.IsMouseDown(MOUSE_RIGHT)
+    return (ST.SwipeMode() and input.IsMouseDown(MOUSE_LEFT)) or input.IsMouseDown(MOUSE_RIGHT)
 end
 
 local function limit(v)
@@ -73,7 +75,10 @@ hook.Add("InputMouseApply","ST.Drag",function(cmd,dx,dy,angles)
     if not ST.Editing() then return end
     local legacy=ST.Classic()
     local rotate=input.IsMouseDown(MOUSE_RIGHT)
-    if not legacy and input.IsMouseDown(MOUSE_LEFT) then begin() end
+    if not legacy and not ST.SwipeMode() then
+        rotate=input.IsKeyDown(KEY_LALT)
+    end
+    if ST.SwipeMode() and input.IsMouseDown(MOUSE_LEFT) then begin() end
     if rotate then
         ST.Rotation.x=limit(ST.Rotation.x+dy/230)
         ST.Rotation.y=limit(ST.Rotation.y-dx/260)
@@ -119,7 +124,7 @@ end
 
 ST.SwipeStrength=0
 hook.Add("Think","ST.Gesture",function()
-    local left=input.IsMouseDown(MOUSE_LEFT)
+    local left=ST.SwipeMode() and input.IsMouseDown(MOUSE_LEFT)
     local mid=input.IsMouseDown(MOUSE_MIDDLE)
     local canUse=not ST.Classic() and available() and not input.IsKeyDown(KEY_X)
     local now=RealTime()
@@ -151,7 +156,7 @@ end)
 
 local stride=0
 hook.Add("CalcView","ST.HeadMotion",function(p,origin,a,fov)
-    if ST.Classic() or camera:GetFloat()==0 or not ST.Active(p)
+    if p:GetNW2Float("st.charge")>0 or ST.Classic() or camera:GetFloat()==0 or not ST.Active(p)
         or GetViewEntity()~=p or p:ShouldDrawLocalPlayer() then return end
     local speed=p:OnGround() and math.min(p:GetVelocity():Length2D()/210,1.4) or 0
     stride=stride+FrameTime()*speed*8
@@ -177,7 +182,8 @@ hook.Add("Think", "ST.SendGrip", function()
         previous = ""
         return
     end
-    local dragging=not ST.Classic() and tracking and not cancelled and ST.Editing()
+    local dragging=not ST.Classic() and ST.Editing() and
+        (ST.SwipeMode() and tracking and not cancelled or not ST.SwipeMode() and not input.IsKeyDown(KEY_LALT))
     if not ST.Editing() then
         local depth=ST.Offset.z
         local decay = math.exp(-FrameTime() * 9)

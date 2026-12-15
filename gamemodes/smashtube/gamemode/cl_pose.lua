@@ -5,7 +5,7 @@ local hull = Vector(3.55,3.55,3.55)
 local states = setmetatable({}, {__mode="k"})
 
 -- Screen coordinates in Source units: right, top, toward the viewer.
-local function grip(ent, pos, a, shoulder, side)
+local function grip(ent, pos, a, shoulder, side, open)
     local right, top, front = a:Forward(), -a:Right(), a:Up()
     local function point(x,y,z)
         return pos + right*x + top*y + front*z
@@ -47,14 +47,26 @@ local function grip(ent, pos, a, shoulder, side)
         local root = point(1.02,y,-0.88)
         local mid = point(-0.57,y+0.12,-0.67)
         local tip = point(-1.74,y+0.17,-0.43)
+        local nail = point(-1.69,y+0.22,0.42)
+        if open and open>0 then
+            local spread = (2.5-i)*0.18
+            local dir = (-right*0.68 - front + top*spread):GetNormalized()
+            mid = LerpVector(open,mid,root+dir*1.52)
+            tip = LerpVector(open,tip,root+dir*2.58)
+            nail = LerpVector(open,nail,root+dir*3.35)
+        end
         bone(name,root,mid,-top)
         bone(name.."1",mid,tip,-top)
-        bone(name.."2",tip,point(-1.69,y+0.22,0.42),-top)
+        bone(name.."2",tip,nail,-top)
     end
     local t0,t1,t2 = point(2.36,-2.43,1.35),point(2.12,-1.23,0.82),point(1.74,-0.11,0.58)
+    if open and open>0 then
+        t1 = t1 + right*(open*0.58)
+        t2 = t2 + right*(open*1.31)
+    end
     bone("Finger0",t0,t1,-right)
     bone("Finger01",t1,t2,-right)
-    bone("Finger02",t2,point(1.26,0.67,0.45),-right)
+    bone("Finger02",t2,point(1.26+2*(open or 0),0.67,0.45),-right)
 end
 
 local function solve(ply, eye, view, first)
@@ -84,11 +96,11 @@ local function solve(ply, eye, view, first)
     local x = 5.2 + d.x*8.6 + v.sway.x + math.sin(v.step)*v.bob
     local y = -3.2 + d.y*6.6 + v.sway.y + math.cos(v.step*2)*v.bob + math.sin(CurTime()*2)*0.09
     local charge=ply:GetNW2Float("st.charge")
-    local windup=charge>0 and math.Clamp((CurTime()-charge)/0.85,0,1) or 0
+    local windup=charge>0 and ST.ThrowPower(CurTime()-charge) or 0
     x=x+windup*2.6
     y=y+windup*2
     local dragging=ply:GetNW2Bool("st.dragging")
-    if first then dragging=not ST.Classic() and ST.Editing() and input.IsMouseDown(MOUSE_LEFT) end
+    if first then dragging=not ST.Classic() and ST.Editing() and (ST.SwipeMode() and input.IsMouseDown(MOUSE_LEFT) or not ST.SwipeMode() and not input.IsKeyDown(KEY_LALT)) end
     local extension=dragging and ST.Extension(d) or 0
     local target = ST.GripTarget(eye,view,d,dragging) - f*(windup*3.1)
         + b*(x-5.2-d.x*8.6) + u*(y+3.2-d.y*6.6)
@@ -134,7 +146,7 @@ local function solve(ply, eye, view, first)
         pos=util.TraceHull(trace).HitPos
         face:RotateAroundAxis(face:Forward(),lift*18)
     end
-    return pos, face, r.x*44, (pos-eye):Length(), math.max(reach,extension/6.4)
+    return pos, face, r.x*44, (pos-eye):Length(), math.max(reach,extension/6.4), windup
 end
 
 if IsValid(ST.Arms) then ST.Arms:Remove() end
@@ -143,6 +155,7 @@ local function armsModel()
     local arms = ClientsideModel("models/weapons/c_arms_citizen.mdl")
     if not IsValid(arms) then return end
     ST.Arms = arms
+    arms.STCreated = FrameNumber()
     arms:SetNoDraw(true)
     arms:AddCallback("BuildBonePositions", function(ent, count)
         local p = ent.STPose
@@ -156,25 +169,65 @@ local function armsModel()
                 ent:SetBoneMatrix(i,m)
             end
         end
-        grip(ent,p.pos,p.ang,p.shoulder,p.side)
+        grip(ent,p.pos,p.ang,p.shoulder,p.side,p.open)
+        ent.STReady = true
     end)
     return arms
+end
+
+-- Keep the last grip relative to the camera. The server releases immediately,
+-- so this short follow-through never delays the throw or moves the physics prop.
+local hand = {}
+local function releasePose(ply,eye,view)
+    if not hand.time then return end
+    local t = CurTime()-hand.time
+    if t<0 or t>=0.36 then return end
+    local open = 1-math.max(0,1-t/0.115)^2
+    local down = math.max(0,(t-0.09)/0.27)^2
+    local push = open*(1-down)
+    local power = hand.power
+    local pos, ang = LocalToWorld(hand.pos,hand.ang,eye,view)
+    local rise = ply:GetNW2Int("st.vertical")>180 and 3.2 or 0
+    local goal = pos + view:Forward()*((2+power*5)*push-7*down)
+        + view:Right()*(3*down-power*3.8*push) + view:Up()*(rise*push-20*down)
+    local tr = util.TraceHull({start=eye,endpos=goal,mins=-hull,maxs=hull,
+        filter={ply,ply:GetNW2Entity("st.device")},mask=MASK_SOLID})
+    ang:RotateAroundAxis(ang:Up(),-open*42)
+    ang:RotateAroundAxis(ang:Forward(),open*25)
+    return tr.HitPos, ang, push*power, open
 end
 
 hook.Add("PostDrawOpaqueRenderables","ST.FirstPerson",function(depth, sky, sky3d)
     if depth or sky3d then return end
     local ply = LocalPlayer()
-    if not ST.Active(ply) or ply:GetNW2Bool("st.away") or GetViewEntity() ~= ply or ply:ShouldDrawLocalPlayer() then return end
+    if not ST.Active(ply) or GetViewEntity() ~= ply or ply:ShouldDrawLocalPlayer() then
+        hand.time=nil
+        return
+    end
     local eye, view = EyePos(), EyeAngles()
-    local pos, ang, pitch, distance, reach = solve(ply, eye, view, true)
-    if distance < 5 then return end
+    local away=ply:GetNW2Bool("st.away")
+    local pos, ang, pitch, distance, reach, open
+    if away then
+        pos,ang,reach,open=releasePose(ply,eye,view)
+        if not pos or pos:DistToSqr(eye)<25 then return end
+    else
+        pos,ang,pitch,distance,reach,hand.power=solve(ply,eye,view,true)
+        if distance < 5 then hand.time=nil return end
+        hand.pos,hand.ang=WorldToLocal(pos,ang,eye,view)
+        hand.time=CurTime()
+    end
     local arms = armsModel()
-    if IsValid(arms) then
+    if not IsValid(arms) then return end
+    do
         local side = view:Right()
         local shoulder = eye + side*7.7 - view:Up()*6 - view:Forward()*(2-5*reach)
-        arms.STPose = {pos=pos,ang=ang,shoulder=shoulder,side=side}
+        arms.STPose = {pos=pos,ang=ang,shoulder=shoulder,side=side,open=open}
         arms:SetPos(eye)
+        arms.STReady=false
+        arms:InvalidateBoneCache()
         arms:SetupBones()
+        -- The client model can still render its bind pose on its creation frame.
+        if not arms.STReady or arms.STCreated==FrameNumber() then return end
         local light = render.GetLightColor(pos)
         local intensity = math.Clamp((light.x + light.y + light.z)*0.4,0.18,0.72)
         render.SuppressEngineLighting(true)
@@ -184,7 +237,7 @@ hook.Add("PostDrawOpaqueRenderables","ST.FirstPerson",function(depth, sky, sky3d
         render.SuppressEngineLighting(false)
         render.ResetModelLighting(1,1,1)
     end
-    ST.DrawPhone(pos,ang,pitch,true,ply)
+    if not away then ST.DrawPhone(pos,ang,pitch,true,ply) end
 end)
 
 hook.Add("PrePlayerDraw","ST.WorldGrip",function(ply)

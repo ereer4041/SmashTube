@@ -16,6 +16,40 @@ local function text(str,x,y,col)
     draw.SimpleText(str,"ST.Key",x,y,col,TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
 end
 
+local function trajectory(p, power)
+    local pos,velocity=ST.ThrowPlan(p,power)
+    if not pos then return end
+    local points,impact=ST.Flight(p,pos,velocity)
+    local last
+    for i=1,#points do
+        local pt=points[i]:ToScreen()
+        local pin=impact and i==#points
+        local offscreen=pt.x<16 or pt.x>ScrW()-16 or pt.y<16 or pt.y>ScrH()-16
+        if pt.visible and pin and offscreen then
+            local x=math.Clamp(pt.x,70,ScrW()-70)
+            local y=math.Clamp(pt.y,24,ScrH()-24)
+            local arrow=pt.y>ScrH()-16 and "▼" or pt.y<16 and "▲" or pt.x<16 and "◀" or "▶"
+            draw.RoundedBox(6,x-56,y-14,112,28,ink)
+            text(arrow.."  ~ "..math.Round(pos:Distance(points[i])*0.0254,1).." м",x,y,lime)
+        elseif pt.visible and not offscreen then
+            local x,y=math.Round(pt.x),math.Round(pt.y)
+            if impact and i==#points then
+                draw.RoundedBox(12,x-12,y-12,24,24,ink)
+                draw.RoundedBox(8,x-8,y-8,16,16,lime)
+                draw.RoundedBox(4,x-4,y-4,8,8,ink)
+                local range=math.Round(pos:Distance(points[i])*0.0254,1)
+                local labelX=x>ScrW()-120 and x-65 or x+65
+                draw.RoundedBox(5,labelX-44,y-12,88,24,ink)
+                text("~ "..range.." м",labelX,y,lime)
+            elseif not last or (x-last.x)^2+(y-last.y)^2>=100 then
+                draw.RoundedBox(4,x-4,y-4,8,8,ink)
+                draw.RoundedBox(3,x-3,y-3,6,6,color_white)
+                last=pt
+            end
+        end
+    end
+end
+
 hook.Add("HUDPaint", "ST.GripHints", function()
     local p=LocalPlayer()
     if not ST.Active(p) then return end
@@ -46,10 +80,14 @@ hook.Add("HUDPaint", "ST.GripHints", function()
         text(not point.visible and "Сзади   "..dist.." м" or reach and action or dist.." м",mx,my,reach and lime or color_white)
         if point.visible then text("▼",mx,my+20,lime) end
     elseif charge>0 then
-        local force=math.Clamp((now-charge)/0.85,0,1)
-        draw.RoundedBox(4,x-82,y+32,164,9,ink)
-        draw.RoundedBox(3,x-80,y+34,160*force,5,force>0.8 and fire or lime)
-        text("БРОСОК   "..math.Round(force*100).."%",x,y+54,color_white)
+        local force=ST.ThrowPower(now-charge)
+        trajectory(p,force)
+        local y0=ScrH()-100
+        draw.RoundedBox(8,x-118,y0-23,236,63,ink)
+        draw.RoundedBox(3,x-100,y0+5,200,6,muted)
+        draw.RoundedBox(3,x-100,y0+5,math.max(1,200*force),6,lime)
+        text("СИЛА   "..math.Round(force*100).."%",x,y0-8,lime)
+        text("Отпусти ЛКМ   ·   ПКМ  отмена",x,y0+25,color_white)
     end
     if drawBack>0 then
         local power=math.Clamp((now-drawBack)/ST.Windup,0,1)
@@ -79,7 +117,7 @@ hook.Add("HUDPaint", "ST.GripHints", function()
         text(direction.."    "..string.format("%.1f",math.abs(vz)*0.0254).." м/с",x,41,lime)
     end
     local edit=ST.Editing()
-    if edit and not ST.Classic() and ST.SwipeStrength>0 and drawBack==0 then
+    if edit and ST.SwipeMode() and ST.SwipeStrength>0 and drawBack==0 then
         local ready=ST.SwipeStrength>=ST.ThrowThreshold
         local mark=22
         local width=ready and mark+(156-mark)*ST.SwipePower(ST.SwipeStrength)
@@ -95,7 +133,7 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     draw.SimpleText("SmashTube","ST.Name",l+15,t+9,color_white)
     draw.SimpleText("ST    /    "..ST.Version,"ST.Key",l+345,t+13,muted,TEXT_ALIGN_RIGHT)
     local title,tip
-    if edit and not ST.Classic() then
+    if edit and ST.SwipeMode() then
         if input.IsMouseDown(MOUSE_RIGHT) then
             title,tip="ПКМ   Поворот кисти","Отпусти, чтобы выровнять телефон"
         elseif ST.Shoulder then
@@ -105,11 +143,15 @@ hook.Add("HUDPaint", "ST.GripHints", function()
         else
             title,tip="ЛКМ   Веди рукой","Резко взмахни и отпусти для броска"
         end
+    elseif edit and not ST.Classic() then
+        title,tip="ПКМ   Двигать рукой    ·    Alt   Вращать","Колесо   Ближе / дальше"
     elseif edit then
         title,tip="Мышь   Переместить    ·    ПКМ   Повернуть","Колесо   Ближе / дальше"
     elseif away then
         title,tip="E   Поймать в воздухе или поднять",hits>0 and "Пик удара   "..math.Round(p:GetNW2Int("st.peak")*0.0254,1).." м/с     ·     R   Новый" or "R   Заменить телефон"
-    elseif not ST.Classic() then
+    elseif not ST.Classic() and not ST.SwipeMode() then
+        title,tip="ЛКМ   Сила броска   ·   ПКМ   Рука","СКМ   Подкинуть   ·   G   Уронить   ·   R   Новый"
+    elseif ST.SwipeMode() then
         title,tip="ЛКМ   Взмах и бросок    ·    ПКМ   Поворот","СКМ   Подкинуть   ·   G   Уронить   ·   R   Новый"
     else
         title,tip="ЛКМ   Удержи и брось    ·    ПКМ   Подкинуть","G   Уронить     ·     Alt   Осмотр     ·     R   Новый"
@@ -120,8 +162,12 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     if away then
         action=canKick and "X   Замахнись и пни" or "Для пинка подойди к телефону на земле"
         tint=canKick and lime or muted
-    elseif edit and not ST.Classic() then
+    elseif charge>0 then
+        action,tint="Кольцо   Примерное место удара",lime
+    elseif edit and ST.SwipeMode() then
         action,tint="Вверх   Подброс    ·    Вправо-вверх   Замах",muted
+    elseif edit and not ST.Classic() then
+        action,tint="X   Ударить о поверхность",muted
     elseif edit then
         action,tint="Резко сдвинь кисть и нажми G для броска",lime
     else
