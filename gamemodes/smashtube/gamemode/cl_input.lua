@@ -12,7 +12,7 @@ function ST.Active(ply)
 end
 
 function ST.Editing()
-    return ST.Active(LocalPlayer()) and input.IsKeyDown(KEY_LALT)
+    return ST.Active(LocalPlayer()) and not LocalPlayer():GetNW2Bool("st.away") and input.IsKeyDown(KEY_LALT)
         and not gui.IsGameUIVisible() and not vgui.CursorVisible()
 end
 
@@ -68,4 +68,21 @@ hook.Add("Think", "ST.SendGrip", function()
     net.Start("SmashTube.Grip")
     for _, value in ipairs(data) do net.WriteInt(value, 8) end
     net.SendToServer()
+end)
+
+-- Support the default +drop bind even on base gamemode without Sandbox.
+local function requestDrop()
+    local p=LocalPlayer()
+    if not ST.Active(p) or p:GetNW2Bool("st.away") then return end
+    net.Start("SmashTube.Drop")
+    net.SendToServer()
+end
+concommand.Add("+drop",requestDrop)
+concommand.Add("-drop",function() end)
+hook.Add("Think","ST.DropKey",function()
+    local down=input.IsKeyDown(KEY_G)
+    if down and not ST.HoldingG and not gui.IsGameUIVisible() and not vgui.CursorVisible() and not LocalPlayer():IsTyping() then
+        requestDrop()
+    end
+    ST.HoldingG=down
 end)

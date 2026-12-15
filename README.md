@@ -1,6 +1,6 @@
 # SmashTube
 
-**Мультиплеерный режим для Garry’s Mod про жизнь техтокера.** Рабочее название · Игровой прототип 0.0.1
+**Мультиплеерный режим для Garry’s Mod про жизнь техтокера.** Рабочее название · Игровой прототип 0.0.2-dev
 
 [Установка и управление](docs/PROTOTYPE.md) · [Дизайн-документ](docs/GDD.md) · [План разработки](docs/ROADMAP.md) · [English](#english)
 
@@ -17,7 +17,7 @@
 
 ## Состояние проекта
 
-В прототипе **0.0.1** можно управлять правой рукой с тестовым телефоном. Зажми левый Alt, подвигай мышью и подведи экран ближе колёсиком. Удерживай ПКМ для поворота кисти. Броски и повреждения пока в планах. Публикации в Steam Workshop ещё нет.
+В прототипе **0.0.2-dev** можно управлять правой рукой с тестовым телефоном. Зажми левый Alt, подвигай мышью и подведи экран ближе колёсиком. Удерживай ПКМ для поворота кисти. ПКМ подбрасывает телефон, E ловит или подбирает его. Удерживай ЛКМ и отпусти для броска. Удары оставляют трещины. Публикации в Steam Workshop ещё нет.
 
 Проект планируется с открытым исходным кодом. Лицензия пока не выбрана. Для сторонних материалов перед включением в проект проверяем условия использования.
 
@@ -25,4 +25,4 @@
 
 SmashTube is a planned Garry’s Mod multiplayer gamemode about repairing second-hand phones and filming crash tests. Players can trade parts, build studios and run their own short-video channels on community maps.
 
-Prototype 0.0.1 tests right-hand control with a visual phone dummy. Copy the gamemodes folder into GarrysMod/garrysmod, select SmashTube and start gm_construct. Hold left Alt to move the hand, add right click to rotate, and scroll to adjust reach. Release Alt to reset. No Workshop dependencies. Dropping and damage are planned.
+Prototype 0.0.2-dev tests right-hand control with a visual phone dummy. Copy the gamemodes folder into GarrysMod/garrysmod, select SmashTube and start gm_construct. Hold left Alt to move the hand, add right click to rotate, and scroll to adjust reach. Release Alt to reset. No Workshop dependencies. Right click to toss, E to catch, G to drop, hold and release left click to throw, R for a fresh phone.

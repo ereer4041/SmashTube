@@ -15,3 +15,5 @@ function GM:PlayerLoadout(ply)
     ply:StripWeapons()
     return true
 end
+
+include("sv_play.lua")

@@ -83,7 +83,11 @@ local function solve(ply, eye, view, first)
     local f,b,u = view:Forward(), view:Right(), view:Up()
     local x = 5.2 + d.x*8.6 + v.sway.x + math.sin(v.step)*v.bob
     local y = -3.2 + d.y*6.6 + v.sway.y + math.cos(v.step*2)*v.bob + math.sin(CurTime()*2)*0.09
-    local target = eye + f*(18.4 + d.z*4.3) + b*x + u*y
+    local charge=ply:GetNW2Float("st.charge")
+    local windup=charge>0 and math.Clamp((CurTime()-charge)/0.85,0,1) or 0
+    x=x+windup*2.6
+    y=y+windup*2
+    local target = eye + f*(18.4 + d.z*4.3 - windup*3.1) + b*x + u*y
     -- Pull the device down as well as back, so it doesn't cover the view near a wall.
     local trace = {start=eye, endpos=target, mins=-hull, maxs=hull, filter=ply, mask=MASK_SOLID}
     local tr = util.TraceHull(trace)
@@ -123,7 +127,7 @@ end
 hook.Add("PostDrawOpaqueRenderables","ST.FirstPerson",function(depth, sky, sky3d)
     if depth or sky3d then return end
     local ply = LocalPlayer()
-    if not ST.Active(ply) or GetViewEntity() ~= ply or ply:ShouldDrawLocalPlayer() then return end
+    if not ST.Active(ply) or ply:GetNW2Bool("st.away") or GetViewEntity() ~= ply or ply:ShouldDrawLocalPlayer() then return end
     local eye, view = EyePos(), EyeAngles()
     local pos, ang, pitch, distance = solve(ply, eye, view, true)
     if distance < 5 then return end
@@ -143,11 +147,11 @@ hook.Add("PostDrawOpaqueRenderables","ST.FirstPerson",function(depth, sky, sky3d
         render.SuppressEngineLighting(false)
         render.ResetModelLighting(1,1,1)
     end
-    ST.DrawPhone(pos,ang,pitch,true)
+    ST.DrawPhone(pos,ang,pitch,true,ply)
 end)
 
 hook.Add("PrePlayerDraw","ST.WorldGrip",function(ply)
-    if not ST.Active(ply) or ply:GetPos():DistToSqr(EyePos()) > 1400^2 then return end
+    if not ST.Active(ply) or ply:GetNW2Bool("st.away") or ply:GetPos():DistToSqr(EyePos()) > 1400^2 then return end
     local id = ply:LookupBone(prefix .. "UpperArm")
     if not id then return end
     ply:SetupBones()
@@ -157,5 +161,5 @@ hook.Add("PrePlayerDraw","ST.WorldGrip",function(ply)
     local pos,ang,pitch,distance = solve(ply,ply:EyePos(),view,ply==LocalPlayer())
     if distance < 5 then return end
     grip(ply,pos,ang,m:GetTranslation(),view:Right())
-    ST.DrawPhone(pos,ang,pitch,ply:GetPos():DistToSqr(EyePos())<160^2)
+    ST.DrawPhone(pos,ang,pitch,ply:GetPos():DistToSqr(EyePos())<160^2,ply)
 end)
