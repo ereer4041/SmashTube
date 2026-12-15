@@ -1,0 +1,8 @@
+"smashtube"
+{
+    "base"      "base"
+    "title"     "SmashTube"
+    "category"  "other"
+    "maps"      ".*"
+    "menusystem" "1"
+}

@@ -1,0 +1,161 @@
+local ST = SmashTube
+local prefix = "ValveBiped.Bip01_R_"
+local up = Vector(0,0,1)
+local hull = Vector(3.55,3.55,3.55)
+local states = setmetatable({}, {__mode="k"})
+
+-- Screen coordinates in Source units: right, top, toward the viewer.
+local function grip(ent, pos, a, shoulder, side)
+    local right, top, front = a:Forward(), -a:Right(), a:Up()
+    local function point(x,y,z)
+        return pos + right*x + top*y + front*z
+    end
+    local function bone(name, start, finish, rollAxis)
+        local id = ent:LookupBone(prefix .. name)
+        if not id or not ent:GetBoneMatrix(id) then return end
+        local direction = (finish-start):GetNormalized()
+        local m = Matrix()
+        m:SetTranslation(start)
+        m:SetAngles(direction:AngleEx(rollAxis))
+        ent:SetBoneMatrix(id,m)
+    end
+
+    local wrist = point(2.73,-3.42,1.56)
+    local axis = (wrist - shoulder):GetNormalized()
+    local pole = side * 0.72 - up
+    local bend = pole - axis * pole:Dot(axis)
+    if bend:LengthSqr() < 0.001 then bend = axis:Cross(side) end
+    bend:Normalize()
+    local scale = wrist:Distance(shoulder)
+    local elbow = (shoulder + wrist)*0.5 + bend * math.sqrt(math.max(0,11.65^2 - scale^2*0.25))
+    local twist = (elbow - shoulder):GetNormalized():Cross(-bend)
+    local fore = (wrist - elbow):GetNormalized()
+    local foreUp = fore:Cross(-bend)
+    bone("UpperArm",shoulder,elbow,twist)
+    bone("Shoulder",LerpVector(0.13,shoulder,elbow),elbow,twist)
+    bone("Bicep",LerpVector(0.47,shoulder,elbow),elbow,twist)
+    bone("Elbow",elbow,wrist,foreUp)
+    bone("Forearm",elbow,wrist,foreUp)
+    bone("Ulna",(wrist+elbow)*0.5,wrist,foreUp)
+    bone("Wrist",wrist,wrist+fore,foreUp)
+    bone("Hand",wrist,point(1.53,-1.54,-1.86),-top)
+
+    -- The four fingers wrap around the far edge. The thumb rests along the bezel.
+    for i=1,4 do
+        local name = "Finger" .. i
+        local y = 0.74 - i*0.76
+        local root = point(1.02,y,-0.88)
+        local mid = point(-0.57,y+0.12,-0.67)
+        local tip = point(-1.74,y+0.17,-0.43)
+        bone(name,root,mid,-top)
+        bone(name.."1",mid,tip,-top)
+        bone(name.."2",tip,point(-1.69,y+0.22,0.42),-top)
+    end
+    local t0,t1,t2 = point(2.36,-2.43,1.35),point(2.12,-1.23,0.82),point(1.74,-0.11,0.58)
+    bone("Finger0",t0,t1,-right)
+    bone("Finger01",t1,t2,-right)
+    bone("Finger02",t2,point(1.26,0.67,0.45),-right)
+end
+
+local function solve(ply, eye, view, first)
+    local v = states[ply]
+    if not v then
+        v = {last = view, sway = Vector(), offset = Vector(), rotation = Vector(), step=0}
+        states[ply] = v
+    end
+    if v.frame ~= FrameNumber() then
+        v.frame = FrameNumber()
+        local dt = math.min(FrameTime(),0.05)
+        local d = first and ST.Offset or ply:GetNW2Vector("st.offset")
+        local r = first and ST.Rotation or ply:GetNW2Vector("st.rotation")
+        local smooth = 1 - math.exp(-dt * (first and 22 or 14))
+        v.offset = LerpVector(smooth, v.offset, d)
+        v.rotation = LerpVector(smooth, v.rotation, r)
+        local speed = math.min(ply:GetVelocity():Length2D()/180,1.6)
+        v.step = v.step + dt * 9 * speed
+        v.sway:Mul(math.exp(-dt * 10))
+        v.sway.x = math.Clamp(v.sway.x + math.AngleDifference(view.y, v.last.y)*0.11,-2.4,2.4)
+        v.sway.y = math.Clamp(v.sway.y + math.AngleDifference(view.p, v.last.p)*0.1,-2,2)
+        v.last = Angle(view)
+        v.bob = speed * 0.38
+    end
+    local d,r = v.offset, v.rotation
+    local f,b,u = view:Forward(), view:Right(), view:Up()
+    local x = 5.2 + d.x*8.6 + v.sway.x + math.sin(v.step)*v.bob
+    local y = -3.2 + d.y*6.6 + v.sway.y + math.cos(v.step*2)*v.bob + math.sin(CurTime()*2)*0.09
+    local target = eye + f*(18.4 + d.z*4.3) + b*x + u*y
+    -- Pull the device down as well as back, so it doesn't cover the view near a wall.
+    local trace = {start=eye, endpos=target, mins=-hull, maxs=hull, filter=ply, mask=MASK_SOLID}
+    local tr = util.TraceHull(trace)
+    if tr.Hit then
+        trace.endpos = tr.HitPos - u * ((1-tr.Fraction)*10)
+        tr = util.TraceHull(trace)
+    end
+    local rot = Angle(view.p + 10 + r.x*44, view.y + 13 + r.y*60, view.r - 5 + v.sway.x*1.6)
+    local face = rot:Right():AngleEx(-rot:Forward())
+    return tr.HitPos, face, r.x*44, (tr.HitPos-eye):Dot(f)
+end
+
+if IsValid(ST.Arms) then ST.Arms:Remove() end
+local function armsModel()
+    if IsValid(ST.Arms) then return ST.Arms end
+    local arms = ClientsideModel("models/weapons/c_arms_citizen.mdl")
+    if not IsValid(arms) then return end
+    ST.Arms = arms
+    arms:SetNoDraw(true)
+    arms:AddCallback("BuildBonePositions", function(ent, count)
+        local p = ent.STPose
+        if not p then return end
+        for i=0,count-1 do
+            local name = ent:GetBoneName(i)
+            if name and name:find("_L_",1,true) then
+                local m = Matrix()
+                m:SetTranslation(p.shoulder)
+                m:Scale(vector_origin)
+                ent:SetBoneMatrix(i,m)
+            end
+        end
+        grip(ent,p.pos,p.ang,p.shoulder,p.side)
+    end)
+    return arms
+end
+
+hook.Add("PostDrawOpaqueRenderables","ST.FirstPerson",function(depth, sky, sky3d)
+    if depth or sky3d then return end
+    local ply = LocalPlayer()
+    if not ST.Active(ply) or GetViewEntity() ~= ply or ply:ShouldDrawLocalPlayer() then return end
+    local eye, view = EyePos(), EyeAngles()
+    local pos, ang, pitch, distance = solve(ply, eye, view, true)
+    if distance < 5 then return end
+    local arms = armsModel()
+    if IsValid(arms) then
+        local side = view:Right()
+        local shoulder = eye + side*7.7 - view:Up()*6 - view:Forward()*2
+        arms.STPose = {pos=pos,ang=ang,shoulder=shoulder,side=side}
+        arms:SetPos(eye)
+        arms:SetupBones()
+        local light = render.GetLightColor(pos)
+        local intensity = math.Clamp((light.x + light.y + light.z)*0.4,0.18,0.72)
+        render.SuppressEngineLighting(true)
+        render.ResetModelLighting(intensity,intensity,intensity)
+        render.SetModelLighting(4,intensity*1.6,intensity*1.6,intensity*1.6)
+        arms:DrawModel()
+        render.SuppressEngineLighting(false)
+        render.ResetModelLighting(1,1,1)
+    end
+    ST.DrawPhone(pos,ang,pitch,true)
+end)
+
+hook.Add("PrePlayerDraw","ST.WorldGrip",function(ply)
+    if not ST.Active(ply) or ply:GetPos():DistToSqr(EyePos()) > 1400^2 then return end
+    local id = ply:LookupBone(prefix .. "UpperArm")
+    if not id then return end
+    ply:SetupBones()
+    local m = ply:GetBoneMatrix(id)
+    if not m then return end
+    local view = ply:EyeAngles()
+    local pos,ang,pitch,distance = solve(ply,ply:EyePos(),view,ply==LocalPlayer())
+    if distance < 5 then return end
+    grip(ply,pos,ang,m:GetTranslation(),view:Right())
+    ST.DrawPhone(pos,ang,pitch,ply:GetPos():DistToSqr(EyePos())<160^2)
+end)

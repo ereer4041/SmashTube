@@ -1,8 +1,8 @@
-﻿# SmashTube
+# SmashTube
 
-**Мультиплеерный режим для Garry’s Mod про жизнь техтокера.** Рабочее название · Проектирование
+**Мультиплеерный режим для Garry’s Mod про жизнь техтокера.** Рабочее название · Игровой прототип 0.0.1
 
-[Дизайн-документ](docs/GDD.md) · [План разработки](docs/ROADMAP.md) · [English](#english)
+[Установка и управление](docs/PROTOTYPE.md) · [Дизайн-документ](docs/GDD.md) · [План разработки](docs/ROADMAP.md) · [English](#english)
 
 Покупаешь на барахолке коробку старых телефонов. Из двух убитых Redmi собираешь один рабочий. Продать его и купить штатив или проверить, переживёт ли он полёт по лестнице?
 
@@ -17,7 +17,7 @@
 
 ## Состояние проекта
 
-В репозитории пока только документация. Игровой сборки и публикации в Steam Workshop ещё нет. Первый прототип посвящён одному телефону, физике рук и последствиям падения.
+В прототипе **0.0.1** можно управлять правой рукой с тестовым телефоном. Зажми левый Alt, подвигай мышью и подведи экран ближе колёсиком. Удерживай ПКМ для поворота кисти. Броски и повреждения пока в планах. Публикации в Steam Workshop ещё нет.
 
 Проект планируется с открытым исходным кодом. Лицензия пока не выбрана. Для сторонних материалов перед включением в проект проверяем условия использования.
 
@@ -25,4 +25,4 @@
 
 SmashTube is a planned Garry’s Mod multiplayer gamemode about repairing second-hand phones and filming crash tests. Players can trade parts, build studios and run their own short-video channels on community maps.
 
-This repository currently contains design documents in Russian. There is no playable build yet. The first prototype will focus on handling, dropping and inspecting a single phone.
+Prototype 0.0.1 tests right-hand control with a visual phone dummy. Copy the gamemodes folder into GarrysMod/garrysmod, select SmashTube and start gm_construct. Hold left Alt to move the hand, add right click to rotate, and scroll to adjust reach. Release Alt to reset. No Workshop dependencies. Dropping and damage are planned.

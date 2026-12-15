@@ -1,0 +1,17 @@
+AddCSLuaFile("shared.lua")
+AddCSLuaFile("cl_init.lua")
+AddCSLuaFile("cl_input.lua")
+AddCSLuaFile("cl_pose.lua")
+AddCSLuaFile("cl_phone.lua")
+AddCSLuaFile("cl_hud.lua")
+include("shared.lua")
+include("sv_pose.lua")
+
+function GM:PlayerSetModel(ply)
+    ply:SetModel("models/player/Group01/male_07.mdl")
+end
+
+function GM:PlayerLoadout(ply)
+    ply:StripWeapons()
+    return true
+end
