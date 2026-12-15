@@ -87,7 +87,10 @@ local function solve(ply, eye, view, first)
     local windup=charge>0 and math.Clamp((CurTime()-charge)/0.85,0,1) or 0
     x=x+windup*2.6
     y=y+windup*2
-    local target = eye + f*(18.4 + d.z*4.3 - windup*3.1) + b*x + u*y
+    local dragging=ply:GetNW2Bool("st.dragging")
+    if first then dragging=not ST.Classic() and ST.Editing() and input.IsMouseDown(MOUSE_LEFT) end
+    local extension=dragging and ST.Extension(d) or 0
+    local target = eye + f*(18.4 + d.z*4.3 + extension - windup*3.1) + b*x + u*y
     -- Pull the device down as well as back, so it doesn't cover the view near a wall.
     local trace = {start=eye, endpos=target, mins=-hull, maxs=hull, filter=ply, mask=MASK_SOLID}
     local tr = util.TraceHull(trace)
@@ -99,6 +102,13 @@ local function solve(ply, eye, view, first)
     local face = rot:Right():AngleEx(-rot:Forward())
     local pos=tr.HitPos
     local now=CurTime()
+    local rebound=ply:GetNW2Float("st.rebound")
+    if rebound>0 and now>=rebound and now<rebound+0.24 then
+        local phase=(now-rebound)/0.24
+        local travel=math.sin(phase*math.pi)*(1-phase)*4
+        trace.endpos=pos+ply:GetNW2Vector("st.normal")*travel
+        pos=util.TraceHull(trace).HitPos
+    end
     local start=ply:GetNW2Float("st.drawback")
     local swing=ply:GetNW2Float("st.swing")
     local t=now-swing
@@ -123,7 +133,7 @@ local function solve(ply, eye, view, first)
         pos=util.TraceHull(trace).HitPos
         face:RotateAroundAxis(face:Forward(),lift*18)
     end
-    return pos, face, r.x*44, (pos-eye):Dot(f), reach
+    return pos, face, r.x*44, (pos-eye):Dot(f), math.max(reach,extension/6.4)
 end
 
 if IsValid(ST.Arms) then ST.Arms:Remove() end

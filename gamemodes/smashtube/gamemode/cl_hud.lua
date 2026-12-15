@@ -79,15 +79,35 @@ hook.Add("HUDPaint", "ST.GripHints", function()
         text(direction.."    "..string.format("%.1f",math.abs(vz)*0.0254).." м/с",x,41,lime)
     end
     local edit=ST.Editing()
+    if edit and not ST.Classic() and ST.SwipeStrength>0 and drawBack==0 then
+        local ready=ST.SwipeStrength>=ST.ThrowThreshold
+        local fill=math.min(1,ST.SwipeStrength/ST.ThrowCap)
+        local mark=math.Round(156*ST.ThrowThreshold/ST.ThrowCap)
+        draw.RoundedBox(4,x-80,y+36,160,9,ink)
+        draw.RoundedBox(2,x-78,y+38,math.max(1,156*fill),5,ready and lime or muted)
+        surface.SetDrawColor(color_white)
+        surface.DrawRect(x-78+mark,y+35,2,11)
+        if ready then text("Отпусти ЛКМ",x,y+58,lime) end
+    end
     local l,t=24,ScrH()-154
     draw.RoundedBox(8,l,t,370,130,ink)
     draw.SimpleText("SmashTube","ST.Name",l+15,t+9,color_white)
     draw.SimpleText("ST    /    "..ST.Version,"ST.Key",l+345,t+13,muted,TEXT_ALIGN_RIGHT)
     local title,tip
-    if edit then
+    if edit and not ST.Classic() then
+        if input.IsMouseDown(MOUSE_RIGHT) then
+            title,tip="ПКМ   Поворот кисти","Отпусти, чтобы выровнять телефон"
+        elseif ST.SwipeStrength>=ST.ThrowThreshold then
+            title,tip="БРОСОК   Отпусти ЛКМ","Останови руку, чтобы сохранить хват"
+        else
+            title,tip="ЛКМ   Веди рукой","Резко взмахни и отпусти для броска"
+        end
+    elseif edit then
         title,tip="Мышь   Переместить    ·    ПКМ   Повернуть","Колесо   Ближе / дальше"
     elseif away then
         title,tip="E   Поймать в воздухе или поднять",hits>0 and "Пик удара   "..math.Round(p:GetNW2Int("st.peak")*0.0254,1).." м/с     ·     R   Новый" or "R   Заменить телефон"
+    elseif not ST.Classic() then
+        title,tip="ЛКМ   Взмах и бросок    ·    ПКМ   Поворот","СКМ   Подкинуть   ·   G   Уронить   ·   R   Новый"
     else
         title,tip="ЛКМ   Удержи и брось    ·    ПКМ   Подкинуть","G   Уронить     ·     Alt   Осмотр     ·     R   Новый"
     end
@@ -97,6 +117,8 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     if away then
         action=canKick and "X   Замахнись и пни" or "Для пинка подойди к телефону на земле"
         tint=canKick and lime or muted
+    elseif edit and not ST.Classic() then
+        action,tint="Колесо   Ближе / дальше    ·    X   Удар",muted
     elseif edit then
         action,tint="Резко сдвинь кисть и нажми G для броска",lime
     else

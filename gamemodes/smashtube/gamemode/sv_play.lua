@@ -36,6 +36,9 @@ local function fresh(p)
     p:SetNW2Float("st.caught",0)
     p:SetNW2Float("st.miss",0)
     p.STMotion=nil
+    p.STPreviousHand=nil
+    p.STRebound=nil
+    p:SetNW2Float("st.rebound",0)
 end
 hook.Add("PlayerSpawn","ST.NewPhone",fresh)
 hook.Add("PlayerDeath","ST.RemovePhone",removePhone)
@@ -102,7 +105,7 @@ local function release(p,mode,force)
     clearCharge(p)
     local eye,a=p:EyePos(),p:EyeAngles()
     local d,r=p:GetNW2Vector("st.offset"),p:GetNW2Vector("st.rotation")
-    local goal=eye+a:Forward()*(18.4+d.z*4.3)+a:Right()*(5.2+d.x*8.6)+a:Up()*(-3.2+d.y*6.6)
+    local goal=ST.GripTarget(eye,a,d,mode=="gesture")
     local box=Vector(3.6,3.6,3.6)
     local tr=util.TraceHull({start=eye,endpos=goal,mins=-box,maxs=box,filter=p,mask=MASK_SOLID})
     if tr.StartSolid or tr.HitPos:DistToSqr(eye)<25 then return end
@@ -117,7 +120,10 @@ local function release(p,mode,force)
     if not IsValid(phys) then phone:Remove() return end
     local velocity=p:GetVelocity()
     local spin=Vector(20,25,5)
-    if mode=="drop" and p:KeyDown(IN_WALK) then
+    if mode=="gesture" then
+        velocity=velocity+force.velocity
+        spin=force.spin
+    elseif mode=="drop" and p:GetInfoNum("st_classic",0)==1 and p:KeyDown(IN_WALK) then
         local flick=ST.Flick(p,a,CurTime())
         velocity=velocity+flick
         spin=spin+Vector(flick:Dot(a:Up()),-flick:Dot(a:Right()),0)
@@ -169,7 +175,7 @@ hook.Add("KeyPress","ST.Play",function(p,key)
         p.STResetAt=CurTime()+1
     elseif key==IN_USE then
         grab(p)
-    elseif held(p) and not p.STAction and not p.STSwing and not p:KeyDown(IN_WALK) then
+    elseif p:GetInfoNum("st_classic",0)==1 and held(p) and not p.STAction and not p.STSwing and not p:KeyDown(IN_WALK) then
         if key==IN_ATTACK then
             p.STCharge=CurTime()
             p:SetNW2Float("st.charge",p.STCharge)
@@ -183,7 +189,7 @@ hook.Add("KeyRelease","ST.Throw",function(p,key)
     if key~=IN_ATTACK or not p.STCharge then return end
     local force=math.Clamp((CurTime()-p.STCharge)/0.85,0,1)
     clearCharge(p)
-    if not p:KeyDown(IN_WALK) then release(p,"throw",force) end
+    if p:GetInfoNum("st_classic",0)==1 and not p:KeyDown(IN_WALK) then release(p,"throw",force) end
 end)
 
 util.AddNetworkString("SmashTube.Drop")
@@ -289,4 +295,74 @@ end
 util.AddNetworkString("SmashTube.Surface")
 net.Receive("SmashTube.Surface",function(bits,p)
     if bits==2 then ST.SurfaceAction(p,net.ReadUInt(2)) end
+end)
+
+-- Sweep between actual hand samples, not along the crosshair. Only a fast
+-- movement into a surface can damage the device. Rotation alone never counts.
+local sweepBox=Vector(1.65,1.65,2.85)
+function ST.Sweep(p,d,now)
+    if not held(p) or p.STAction or p.STSwing or p:GetInfoNum("st_classic",0)==1 then return end
+    local eye,a=p:EyePos(),p:EyeAngles()
+    local prev=p.STPreviousHand
+    local goal=ST.GripTarget(eye,a,d,true)
+    local last=p:GetNW2Vector("st.offset")
+    local start=ST.GripTarget(eye,a,last)
+    local dt=0.065
+    if prev and now-prev.time<0.125 and prev.pos:DistToSqr(eye)<42^2 then
+        start=prev.pos
+        dt=math.max(now-prev.time,0.035)
+        last=prev.offset
+    end
+    local path={start=eye,endpos=start,mins=-sweepBox,maxs=sweepBox,filter=p,mask=MASK_SOLID}
+    local safe=util.TraceHull(path)
+    path.start=safe.HitPos
+    path.endpos=goal
+    local tr=util.TraceHull(path)
+    p.STPreviousHand={time=now,pos=tr.HitPos,offset=d}
+    if not tr.Hit or tr.StartSolid or tr.HitSky or safe.StartSolid or (p.STRebound or 0)>now then return end
+    if (d-last):LengthSqr()<0.015 then return end
+    if IsValid(tr.Entity) and (tr.Entity:IsPlayer() or tr.Entity:IsNPC() or tr.Entity:IsNextBot()) then return end
+    local incoming=(goal-start)/dt
+    local normal=tr.HitNormal
+    local speed=math.min(680,-incoming:Dot(normal)*2.7)
+    if speed<122 then return end
+    -- Project the contact normal into screen space to choose the leading edge.
+    local twist=p:GetNW2Vector("st.rotation")
+    local rot=Angle(a.p+10+twist.x*44,a.y+13+twist.y*60,-5)
+    local x,y=-normal:Dot(rot:Right()),-normal:Dot(rot:Up())
+    local k=math.max(math.abs(x),math.abs(y),0.18)
+    local hit=Vector(1.52*x/k,3.13*y/k,normal:Dot(rot:Forward())*0.2)
+    p.STRebound=now+0.24
+    p:SetNW2Float("st.rebound",now)
+    p:SetNW2Vector("st.normal",normal)
+    p:SetNW2Float("st.caught",0)
+    p:SetNW2Int("st.hits",0)
+    p:SetNW2Int("st.peak",0)
+    registerHit(p,p,speed,hit,hardness(tr.MatType))
+    p:ViewPunch(Angle(-speed*0.002,0,0))
+end
+
+function ST.Gesture(p,toss,x,y,d)
+    local now=CurTime()
+    if not held(p) or p.STAction or p.STSwing or p.STCharge or p:GetInfoNum("st_classic",0)==1
+        or now<(p.STNextGesture or 0) or now<(p.STRebound or 0) then return end
+    p.STNextGesture=now+0.12
+    if toss then release(p,"toss") return end
+    local velocity,spin=ST.SwipeVelocity(p:EyeAngles(),x,y)
+    if not velocity then return end
+    ST.Sweep(p,d,now)
+    if now<(p.STRebound or 0) then return end
+    p:SetNW2Vector("st.offset",d)
+    p.STPreviousHand=nil
+    release(p,"gesture",{velocity=velocity,spin=spin})
+end
+
+util.AddNetworkString("SmashTube.Gesture")
+net.Receive("SmashTube.Gesture",function(bits,p)
+    if bits~=47 then return end
+    local toss=net.ReadBool()
+    local x,y=net.ReadInt(11),net.ReadInt(11)
+    local dx,dy,dz=net.ReadInt(8),net.ReadInt(8),net.ReadInt(8)
+    local d=Vector(math.max(-127,dx),math.max(-127,dy),math.max(-127,dz))/127
+    ST.Gesture(p,toss,x,y,d)
 end)

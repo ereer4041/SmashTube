@@ -5,7 +5,7 @@ GM.Author = "SmashTube"
 GM.Website = "https://github.com/ereer4041/SmashTube"
 
 SmashTube = SmashTube or {}
-SmashTube.Version = "0.0.2-dev.3"
+SmashTube.Version = "0.0.2-dev.4"
 
 function SmashTube.CanReach(ply, phone)
     local eye = ply:EyePos()
@@ -16,6 +16,27 @@ function SmashTube.CanReach(ply, phone)
 end
 
 local ST = SmashTube
+-- Gestures use a short time window, independent of render and packet rates.
+ST.ThrowThreshold = 116
+ST.ThrowCap = 420
+
+function ST.SwipeVelocity(view,x,y)
+    local magnitude=math.sqrt(x*x+y*y)
+    if magnitude<ST.ThrowThreshold then return end
+    local strength=math.Clamp((magnitude-ST.ThrowThreshold)/(ST.ThrowCap-ST.ThrowThreshold),0,1)
+    local direction=(view:Forward()*0.94 + view:Right()*(x/magnitude)
+        + view:Up()*(y/magnitude)):GetNormalized()
+    return direction*(265+strength*570),Vector(340*y/magnitude,-340*x/magnitude,80)
+end
+
+function ST.Extension(d)
+    return 6.4*math.min(1,d.x*d.x+d.y*d.y)
+end
+
+function ST.GripTarget(eye,a,d,swing)
+    return eye+a:Forward()*(18.4+d.z*4.3+(swing and ST.Extension(d) or 0))+a:Right()*(5.2+d.x*8.6)+a:Up()*(-3.2+d.y*6.6)
+end
+
 ST.SwingTime = 0.12
 ST.Recovery = 0.29
 ST.Windup = 0.63
