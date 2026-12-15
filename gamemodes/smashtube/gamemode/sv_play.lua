@@ -9,7 +9,15 @@ local function clearCharge(p)
     p:SetNW2Float("st.charge",0)
 end
 
+local function cancelAction(p)
+    p.STAction=nil
+    p.STSwing=nil
+    p:SetNW2Float("st.drawback",0)
+    p:SetNW2Float("st.swing",0)
+end
+
 local function removePhone(p)
+    cancelAction(p)
     if IsValid(p.STPhone) then p.STPhone:Remove() end
     p.STPhone = nil
     p:SetNW2Bool("st.away",false)
@@ -26,11 +34,43 @@ local function fresh(p)
     p:SetNW2Bool("st.lcd",false)
     p:SetNW2Float("st.impact",0)
     p:SetNW2Float("st.caught",0)
+    p:SetNW2Float("st.miss",0)
+    p.STMotion=nil
 end
 hook.Add("PlayerSpawn","ST.NewPhone",fresh)
 hook.Add("PlayerDeath","ST.RemovePhone",removePhone)
 hook.Add("PlayerDisconnected","ST.RemovePhone",removePhone)
-hook.Add("PlayerEnteredVehicle","ST.CancelCharge",clearCharge)
+hook.Add("PlayerEnteredVehicle","ST.CancelCharge",function(p)
+    clearCharge(p)
+    cancelAction(p)
+end)
+
+local soft = {[MAT_DIRT]=true,[MAT_GRASS]=true,[MAT_SAND]=true,[MAT_SNOW]=true}
+local function hardness(mat)
+    if soft[mat] then return 0.4 end
+    if mat==MAT_WOOD or mat==MAT_PLASTIC then return 0.76 end
+    return 1
+end
+
+local function registerHit(p,emitter,speed,hit,factor)
+    p:SetNW2Int("st.hits",p:GetNW2Int("st.hits")+1)
+    p:SetNW2Int("st.peak",math.max(p:GetNW2Int("st.peak"),math.Round(speed)))
+    p:SetNW2Float("st.impact",CurTime())
+
+    local edge=math.max(math.abs(hit.x)/1.54,math.abs(hit.y)/3.15)
+    local stress=speed * (hit.z >= 0 and 1 or 0.79) * (edge>0.85 and 1.15 or 1) * factor
+    local count=p:GetNW2Int("st.cracks")
+    if stress>155 and count<6 then
+        local x=math.Clamp(hit.x*100,-132,132)
+        local y=math.Clamp(-hit.y*100,-282,282)
+        p:SetNW2Vector("st.hit"..(count+1),Vector(x,y,math.min(stress,900)))
+        p:SetNW2Int("st.cracks",count+1)
+        emitter:EmitSound("physics/glass/glass_impact_bullet"..math.random(1,4)..".wav",72,math.random(104,123),0.7)
+    else
+        emitter:EmitSound("physics/plastic/plastic_box_impact_soft1.wav",65,122,0.6)
+    end
+    if stress>540 or (count>=3 and stress>225) then p:SetNW2Bool("st.lcd",true) end
+end
 
 function ST.Contact(phone,data)
     local p=phone:GetOwner()
@@ -42,28 +82,23 @@ function ST.Contact(phone,data)
     local speed=math.abs(data.OurOldVelocity:Dot(data.HitNormal))
     if speed < 65 or CurTime() < (phone.NextHit or 0) then return end
     phone.NextHit=CurTime()+0.09
-    p:SetNW2Int("st.hits",p:GetNW2Int("st.hits")+1)
-    p:SetNW2Int("st.peak",math.max(p:GetNW2Int("st.peak"),math.Round(speed)))
-    p:SetNW2Float("st.impact",CurTime())
+    local id=data.TheirSurfaceProps
+    local surface=id and id>=0 and util.GetSurfaceData(id)
+    registerHit(p,phone,speed,phone:WorldToLocal(data.HitPos),hardness(surface and surface.material))
+end
 
-    local hit=phone:WorldToLocal(data.HitPos)
-    local edge=math.max(math.abs(hit.x)/1.54,math.abs(hit.y)/3.15)
-    local stress=speed * (hit.z >= 0 and 1 or 0.79) * (edge>0.85 and 1.15 or 1)
-    local count=p:GetNW2Int("st.cracks")
-    if stress>155 and count<6 then
-        local x=math.Clamp(hit.x*100,-132,132)
-        local y=math.Clamp(-hit.y*100,-282,282)
-        p:SetNW2Vector("st.hit"..(count+1),Vector(x,y,math.min(stress,900)))
-        p:SetNW2Int("st.cracks",count+1)
-        phone:EmitSound("physics/glass/glass_impact_bullet"..math.random(1,4)..".wav",72,math.random(104,123),0.7)
-    else
-        phone:EmitSound("physics/plastic/plastic_box_impact_soft1.wav",65,122,0.6)
-    end
-    if stress>540 or (count>=3 and stress>225) then p:SetNW2Bool("st.lcd",true) end
+function ST.Flick(p,a,now)
+    if not p.STMotion then return vector_origin end
+    local age=now-(p.STGripAt or -1)
+    local gain=math.Clamp((0.16-age)/0.08,0,1)
+    local v=p.STMotion
+    if v:Length()<14 or gain==0 then return vector_origin end
+    local aim=a:Right()*v.x+a:Up()*v.y+a:Forward()*(v.z+v:Length()*0.55)
+    return aim*gain*2.35
 end
 
 local function release(p,mode,force)
-    if not held(p) or CurTime()<(p.STNextDrop or 0) then return end
+    if not held(p) or p.STAction or p.STSwing or CurTime()<(p.STNextDrop or 0) then return end
     clearCharge(p)
     local eye,a=p:EyePos(),p:EyeAngles()
     local d,r=p:GetNW2Vector("st.offset"),p:GetNW2Vector("st.rotation")
@@ -82,7 +117,11 @@ local function release(p,mode,force)
     if not IsValid(phys) then phone:Remove() return end
     local velocity=p:GetVelocity()
     local spin=Vector(20,25,5)
-    if mode=="toss" then
+    if mode=="drop" and p:KeyDown(IN_WALK) then
+        local flick=ST.Flick(p,a,CurTime())
+        velocity=velocity+flick
+        spin=spin+Vector(flick:Dot(a:Up()),-flick:Dot(a:Right()),0)
+    elseif mode=="toss" then
         velocity=velocity+Vector(0,0,295)
         spin=Vector(370,0,22)
     elseif mode=="throw" then
@@ -130,7 +169,7 @@ hook.Add("KeyPress","ST.Play",function(p,key)
         p.STResetAt=CurTime()+1
     elseif key==IN_USE then
         grab(p)
-    elseif held(p) and not p:KeyDown(IN_WALK) then
+    elseif held(p) and not p.STAction and not p.STSwing and not p:KeyDown(IN_WALK) then
         if key==IN_ATTACK then
             p.STCharge=CurTime()
             p:SetNW2Float("st.charge",p.STCharge)
@@ -149,5 +188,105 @@ end)
 
 util.AddNetworkString("SmashTube.Drop")
 net.Receive("SmashTube.Drop",function(bits,p)
-    if bits==0 and held(p) then release(p,"drop") end
+    if not held(p) or p.STCharge or p.STAction or p.STSwing then return end
+    if bits==24 and p:KeyDown(IN_WALK) then
+        local x,y,z=net.ReadInt(8),net.ReadInt(8),net.ReadInt(8)
+        local d=Vector(math.max(-127,x),math.max(-127,y),math.max(-127,z))/127
+        if d:DistToSqr(p:GetNW2Vector("st.offset"))>0.01 then
+            ST.HandMotion(p,CurTime(),d)
+            p:SetNW2Vector("st.offset",d)
+        end
+    elseif bits~=0 and bits~=24 then return end
+    release(p,"drop")
+end)
+
+local function strike(p,power)
+    local a=p:EyeAngles()
+    local _,_,tr,hit=ST.StrikeTrace(p,p:EyePos(),a,p:GetNW2Vector("st.rotation"))
+    if not tr then
+        p:SetNW2Float("st.miss",CurTime())
+        return
+    end
+    local forward=a:Forward()
+    local motion=p:GetVelocity()+forward*(202+power*475)
+    local speed=math.max(0,-motion:Dot(tr.HitNormal))
+    if speed<65 then return end
+    p:SetNW2Int("st.hits",0)
+    p:SetNW2Int("st.peak",0)
+    p:SetNW2Float("st.caught",0)
+    registerHit(p,p,speed,hit,hardness(tr.MatType))
+    p:ViewPunch(Angle(-0.7-power*2,0.3,power*1.3))
+    if IsValid(tr.Entity) and tr.Entity:GetClass()=="prop_physics" then
+        local body=tr.Entity:GetPhysicsObject()
+        if IsValid(body) and body:IsMotionEnabled() then
+            body:ApplyForceOffset(forward*(speed*0.22),tr.HitPos)
+        end
+    end
+end
+
+local function kick(p,device,power)
+    if not ST.CanKick(p,device) then return end
+    local body=device:GetPhysicsObject()
+    if not IsValid(body) then return end
+    local forward=Angle(0,p:EyeAngles().y,0):Forward()
+    local speed=230+power*395+math.Clamp(p:GetVelocity():Dot(forward),0,180)
+    body:Wake()
+    body:SetVelocity(forward*speed+Vector(0,0,78+power*126))
+    body:AddAngleVelocity(Vector(170+power*410,85,110))
+    device.ReachAt=CurTime()+0.26
+    device.NextHit=CurTime()+0.065
+    -- A kicked phone has already touched the ground. It cannot earn a clean catch.
+    p:SetNW2Int("st.hits",0)
+    p:SetNW2Int("st.peak",0)
+    p:SetNW2Float("st.impact",0)
+    p:ViewPunch(Angle(-1-power,0,-0.6))
+    device:EmitSound("physics/plastic/plastic_box_impact_hard1.wav",66,124,0.72)
+end
+
+-- Keep the original target through the windup. A pickup/reset cancels the action.
+function ST.SurfaceAction(p,phase)
+    if phase==0 then
+        p.STAction=nil
+        p:SetNW2Float("st.drawback",0)
+        return
+    end
+    if not p:Alive() or p:InVehicle() then return end
+    local now=CurTime()
+    if phase==1 then
+        if p.STCharge or p.STAction or p.STSwing or now<(p.STActionAt or 0) then return end
+        local device=p.STPhone
+        if IsValid(device) and not ST.CanKick(p,device) then return end
+        local action={start=now,device=device}
+        p.STAction=action
+        p:SetNW2Float("st.drawback",now)
+        timer.Simple(5,function()
+            if IsValid(p) and p.STAction==action then ST.SurfaceAction(p,0) end
+        end)
+        return
+    end
+    local action=p.STAction
+    if phase~=2 or not action then return end
+    ST.SurfaceAction(p,0)
+    local power=math.Clamp((now-action.start)/ST.Windup,0,1)
+    p.STActionAt=now+ST.SwingTime+ST.Recovery
+    p.STSwing=action
+    if not action.device then
+        p:SetNW2Float("st.swing",now)
+        p:SetNW2Float("st.power",power)
+    end
+    timer.Simple(ST.SwingTime,function()
+        if not IsValid(p) or p.STSwing~=action then return end
+        p.STSwing=nil
+        if not p:Alive() or p:InVehicle() or action.device~=p.STPhone then return end
+        if action.device then
+            kick(p,action.device,power)
+        elseif held(p) then
+            strike(p,power)
+        end
+    end)
+end
+
+util.AddNetworkString("SmashTube.Surface")
+net.Receive("SmashTube.Surface",function(bits,p)
+    if bits==2 then ST.SurfaceAction(p,net.ReadUInt(2)) end
 end)

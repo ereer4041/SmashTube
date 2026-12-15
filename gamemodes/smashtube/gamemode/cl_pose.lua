@@ -97,7 +97,33 @@ local function solve(ply, eye, view, first)
     end
     local rot = Angle(view.p + 10 + r.x*44, view.y + 13 + r.y*60, view.r - 5 + v.sway.x*1.6)
     local face = rot:Right():AngleEx(-rot:Forward())
-    return tr.HitPos, face, r.x*44, (tr.HitPos-eye):Dot(f)
+    local pos=tr.HitPos
+    local now=CurTime()
+    local start=ply:GetNW2Float("st.drawback")
+    local swing=ply:GetNW2Float("st.swing")
+    local t=now-swing
+    local lift=start>0 and math.Clamp((now-start)/ST.Windup,0,1) or 0
+    local reach=0
+    if swing>0 and t>=0 and t<ST.SwingTime+ST.Recovery then
+        local dest,contactAng=ST.StrikeTrace(ply,eye,view,r)
+        if dest then
+            if t<ST.SwingTime then
+                local q=t/ST.SwingTime
+                reach=q*q
+                lift=ply:GetNW2Float("st.power")*(1-reach)
+            else
+                reach=(1-(t-ST.SwingTime)/ST.Recovery)^3
+            end
+            pos=LerpVector(reach,pos,dest)
+            face=LerpAngle(reach,face,contactAng)
+        end
+    end
+    if lift>0 then
+        trace.endpos=pos+(b*3.3+u*2.7-f*4)*lift
+        pos=util.TraceHull(trace).HitPos
+        face:RotateAroundAxis(face:Forward(),lift*18)
+    end
+    return pos, face, r.x*44, (pos-eye):Dot(f), reach
 end
 
 if IsValid(ST.Arms) then ST.Arms:Remove() end
@@ -129,12 +155,12 @@ hook.Add("PostDrawOpaqueRenderables","ST.FirstPerson",function(depth, sky, sky3d
     local ply = LocalPlayer()
     if not ST.Active(ply) or ply:GetNW2Bool("st.away") or GetViewEntity() ~= ply or ply:ShouldDrawLocalPlayer() then return end
     local eye, view = EyePos(), EyeAngles()
-    local pos, ang, pitch, distance = solve(ply, eye, view, true)
+    local pos, ang, pitch, distance, reach = solve(ply, eye, view, true)
     if distance < 5 then return end
     local arms = armsModel()
     if IsValid(arms) then
         local side = view:Right()
-        local shoulder = eye + side*7.7 - view:Up()*6 - view:Forward()*2
+        local shoulder = eye + side*7.7 - view:Up()*6 - view:Forward()*(2-5*reach)
         arms.STPose = {pos=pos,ang=ang,shoulder=shoulder,side=side}
         arms:SetPos(eye)
         arms:SetupBones()

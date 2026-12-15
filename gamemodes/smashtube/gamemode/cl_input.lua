@@ -74,7 +74,15 @@ end)
 local function requestDrop()
     local p=LocalPlayer()
     if not ST.Active(p) or p:GetNW2Bool("st.away") then return end
+    if CurTime() < (ST.NextRequest or 0) then return end
+    ST.NextRequest = CurTime() + 0.1
     net.Start("SmashTube.Drop")
+    -- Include the last, potentially unsent movement between two grip updates.
+    if ST.Editing() then
+        net.WriteInt(math.Round(ST.Offset.x*127),8)
+        net.WriteInt(math.Round(ST.Offset.y*127),8)
+        net.WriteInt(math.Round(ST.Offset.z*127),8)
+    end
     net.SendToServer()
 end
 concommand.Add("+drop",requestDrop)
@@ -85,4 +93,21 @@ hook.Add("Think","ST.DropKey",function()
         requestDrop()
     end
     ST.HoldingG=down
+end)
+
+-- One press/release pair per action. Releasing into a menu cancels the windup.
+local down = false
+hook.Add("Think","ST.SurfaceInput",function()
+    local p=LocalPlayer()
+    local blocked=not ST.Active(p) or gui.IsGameUIVisible() or vgui.CursorVisible() or p:IsTyping()
+    local nextDown=not blocked and input.IsKeyDown(KEY_X)
+    if nextDown==down then return end
+    down=nextDown
+    net.Start("SmashTube.Surface")
+    net.WriteUInt(blocked and 0 or down and 1 or 2,2)
+    net.SendToServer()
+end)
+
+hook.Add("PlayerBindPress","ST.LegacyX",function(_,bind)
+    if bind=="mightyfootengaged" then return true end
 end)

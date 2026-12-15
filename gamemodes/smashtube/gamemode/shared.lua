@@ -5,7 +5,7 @@ GM.Author = "SmashTube"
 GM.Website = "https://github.com/ereer4041/SmashTube"
 
 SmashTube = SmashTube or {}
-SmashTube.Version = "0.0.2-dev.2"
+SmashTube.Version = "0.0.2-dev.3"
 
 function SmashTube.CanReach(ply, phone)
     local eye = ply:EyePos()
@@ -13,6 +13,51 @@ function SmashTube.CanReach(ply, phone)
     local dist = delta:Length()
     if dist > 88 or delta:Dot(ply:GetAimVector()) < dist * 0.55 then return false end
     return not util.TraceLine({start=eye, endpos=phone:GetPos(), filter={ply,phone}, mask=MASK_SOLID}).Hit
+end
+
+local ST = SmashTube
+ST.SwingTime = 0.12
+ST.Recovery = 0.29
+ST.Windup = 0.63
+
+-- Sweep the centre and the edges along the direction of the hand. Both the
+-- animation and contact test use the first point that actually meets a surface.
+function ST.StrikeTrace(p, eye, view, twist)
+    local f = view:Forward()
+    local rot = Angle(view.p + 16 + twist.x*38, view.y + 22 + twist.y*45, -12)
+    local face = rot:Right():AngleEx(-rot:Forward())
+    local aim = eye + view:Right()*1.3 - view:Up()*0.8
+    local depth, contact, point = 30
+    local xAxis, yAxis = face:Forward(), -face:Right()
+    for x=-1,1 do
+        for y=-1,1 do
+            local offset = xAxis*(x*1.52) + yAxis*(y*3.13)
+            local origin = aim + offset
+            local tr = util.TraceLine({start=origin,endpos=origin+f*30,filter=p,mask=MASK_SOLID})
+            if tr.StartSolid then return nil, face end
+            if tr.Hit and tr.Fraction*30 < depth then
+                depth = tr.Fraction*30
+                contact = tr
+                point = Vector(x*1.52, y*3.13, face:Up():Dot(tr.HitNormal)>0 and -0.2 or 0.2)
+            end
+        end
+    end
+    if depth<6 then return nil, face end
+    if contact and (contact.HitSky or (IsValid(contact.Entity) and
+        (contact.Entity:IsPlayer() or contact.Entity:IsNPC() or contact.Entity:IsNextBot()))) then
+        contact=nil
+    end
+    return aim + f*(depth-0.24), face, contact, point
+end
+
+function ST.CanKick(p, device)
+    if not IsValid(device) or not p:OnGround() or not p:GetNW2Bool("st.landed") then return false end
+    local delta=device:GetPos()-p:GetPos()
+    if delta.z < -12 or delta.z > 14 or delta:Length2D()>43 then return false end
+    if not ST.CanReach(p,device) then return false end
+    local tr=util.TraceLine({start=p:GetPos()+Vector(0,0,7),endpos=device:GetPos(),
+        filter={p,device},mask=MASK_SOLID})
+    return not tr.Hit and device:GetVelocity():Length()<100
 end
 
 local phone = {Type="anim", Base="base_anim", PrintName="ST / Drop test", Spawnable=false}
