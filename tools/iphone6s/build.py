@@ -1,8 +1,9 @@
 """SmashTube iPhone 6s. One Blender unit = 1 mm, display faces +Z."""
-import bpy, math, json, os, base64, lzma, struct
+import bpy, math, json, base64, lzma, struct
 from math import sin, cos, pi
 from pathlib import Path
 from mathutils import Vector
+from mathutils.geometry import delaunay_2d_cdt, intersect_point_tri_2d
 
 scene = bpy.context.scene
 scene.unit_settings.system = 'METRIC'
@@ -38,7 +39,7 @@ mirror = material("Polished graphite", "282931", .85, .13)
 lens = material("Sapphire", "172546", .44, .1)
 sky = material("Coating", "5777ab", .3, .15)
 flash = material("Flash", "f7e6bd")
-panel = material("LCD", "0a1e36", .05, .2)
+
 
 def obj(name, verts, faces, mat, group="Housing", smooth=False):
     if group not in parts:
@@ -63,7 +64,7 @@ def ring(w,h,r,n):
             t=(k+a/n)*pi/2
             yield (i*(w/2-r)+cos(t)*r,j*(h/2-r)+sin(t)*r)
 
-def loft(name,x,y,w,h,r,profile,mat,group="Housing",axis="Z",n=8):
+def loft(name,x,y,w,h,r,profile,mat,group="Housing",axis="Z",n=8,caps=(True,True),inset_sides=False):
     verts,faces=[],[]
     for z,b in profile:
         if w==h and w==2*r:
@@ -75,79 +76,141 @@ def loft(name,x,y,w,h,r,profile,mat,group="Housing",axis="Z",n=8):
         for u,v in outline:
             a,c=x+u,y+v
             verts.append((a,c,z) if axis=='Z' else (z,c,-a) if axis=='X' else (a,-z,c))
-    faces.append(tuple(reversed(range(count))))
+    if caps[0]: faces.append(tuple(reversed(range(count))))
     for start in range(0,len(verts)-count,count):
         for i in range(count):
             a=start+i
             b=start+(i+1)%count
+            if inset_sides:
+                # The long sides and bottom are generated with their own inlays.
+                dx,dy=verts[b][0]-verts[a][0],verts[b][1]-verts[a][1]
+                if abs(dy)>h/2 or (abs(dx)>w/2 and verts[a][1]<0): continue
             faces.append((a,b,b+count,a+count))
-    faces.append(tuple(range(len(verts)-count,len(verts))))
+    if caps[1]: faces.append(tuple(range(len(verts)-count,len(verts))))
     return obj(name,verts,faces,mat,group,True)
 
-def pad(name,x,y,w,h,r,z0,z1,mat,group="Front",axis="Z",n=5):
-    return loft(name,x,y,w,h,r,[(z0,0),(z1,0)],mat,group,axis,n)
+# Subdivide each flat face at material boundaries. A triangle belongs to
+# exactly one finish, even in a nested detail like the Home button or lens.
+class Inlays:
+    def __init__(self,z,group):
+        self.z,self.group=z,group
+        self.xy,self.loops,self.tags=[],[],[]
 
-def disc(name,x,y,d,z0,z1,mat,group="Front",axis="Z",n=8):
-    return pad(name,x,y,d,d,d/2,z0,z1,mat,group,axis,n)
+    def add(self,name,mat,outline):
+        xy=[(p[0],p[1]) for p in outline]
+        area=sum(a[0]*b[1]-a[1]*b[0] for a,b in zip(xy,xy[1:]+xy[:1]))
+        if area<0: xy.reverse()
+        self.loops.append(tuple(range(len(self.xy),len(self.xy)+len(xy))))
+        self.xy.extend(Vector(p) for p in xy)
+        self.tags.append((name,mat))
+
+    def rounded(self,name,mat,x,y,w,h,r,n=5):
+        self.add(name,mat,[(x+dx,y+dy) for dx,dy in ring(w,h,r,n)])
+
+    def circle(self,name,mat,x,y,d,n=32):
+        self.add(name,mat,[(x+d/2*cos(2*pi*i/n),y+d/2*sin(2*pi*i/n)) for i in range(n)])
+
+    def build(self,project=None,creases=()):
+        edges=[]
+        for a,b in creases:
+            edges.append((len(self.xy),len(self.xy)+1))
+            self.xy.extend((Vector(a),Vector(b)))
+        points,_,tris,_,_,owners=delaunay_2d_cdt(self.xy,edges,self.loops,1,1e-5,True)
+        groups={}
+        for tri,ids in zip(tris,owners):
+            if 0 not in ids: continue
+            name,mat=self.tags[max(ids)]
+            if mat is None: continue  # actual cutout for a separate part
+            groups.setdefault((name,mat),[]).append(tri if self.z>0 else tri[::-1])
+        for (name,mat),faces in groups.items():
+            index={i:j for j,i in enumerate(sorted({i for face in faces for i in face}))}
+            verts=[project(*points[i]) if project else (*points[i],self.z) for i in index]
+            obj(name,verts,[tuple(index[i] for i in f) for f in faces],mat,self.group)
 
 profile=[(-3.55,3.55),(-3.48,2.85),(-3.28,2.2),(-2.95,1.58),
          (-2.51,1.04),(-1.97,.60),(-1.36,.27),(-.69,.07),(0,0),
-         (.7,.07),(1.36,.27),(1.97,.6),(2.43,.97),(2.55,1.14)]
-loft("01 | Unibody",0,0,67.1,138.3,10.8,profile,alloy,n=12)
-loft("02 | Rim",0,0,65.1,136.3,9.8,[(2.43,0),(2.65,.24)],edge,n=10)
-pad("03 | Seal",0,0,64.7,135.9,9.6,2.6,2.9,coal,n=10)
-loft("04 | Curved cover",0,0,64.5,135.7,9.5,[(2.85,0),(3.1,.15),(3.37,.52),(3.51,1.04),(3.55,1.68)],glass,"Front",n=12)
-pad("Display 4.7",0,0,58.5,104.05,.14,3.54,3.58,panel)
-disc("Home bezel",0,-60.65,11.3,3.54,3.62,steel,n=14)
-disc("Touch ID",0,-60.65,10.22,3.61,3.66,glass,n=14)
-pad("Receiver lip",0,60.25,11.25,1.62,.81,3.53,3.61,coal)
-pad("Receiver",0,60.25,10.8,1.18,.59,3.6,3.65,hole)
-disc("FaceTime HD",-10.5,60.25,2.46,3.54,3.61,coal)
-disc("Front lens",-10.5,60.25,1.69,3.60,3.66,lens)
-disc("Ambient sensor",0,64.2,1.78,3.54,3.61,hole)
+         (.7,.07),(1.36,.27),(1.97,.6),(2.43,1.0)]
+loft("01 | Unibody",0,0,67.1,138.3,10.8,profile,alloy,n=12,caps=(False,False),inset_sides=True)
+# Join perimeter rings edge to edge. Avoid internal caps behind the LCD:
+# at a distance even a 1 mm gap can collapse to one depth value in Source.
+loft("02 | Rim",0,0,65.1,136.3,9.8,[(2.43,0),(2.65,.2)],edge,n=12,caps=(False,False))
+loft("03 | Seal",0,0,64.7,135.9,9.6,[(2.65,0),(2.85,.1)],coal,n=12,caps=(False,False))
+loft("04 | Curved cover",0,0,64.5,135.7,9.5,[(2.85,0),(3.1,.15),(3.37,.52),(3.51,1.04),(3.55,1.42)],glass,"Front",n=12,caps=(False,False))
+
+front=Inlays(3.55,"Front")
+front.rounded("Cover border",glass,0,0,61.66,132.86,8.08,12)
+screen_w,screen_h=58.42,104.0
+u,v=screen_w/2,screen_h/2
+front.add("LCD window",None,[(-u,-v),(u,-v),(u,v),(-u,v)])
+front.circle("Home bezel",steel,0,-60.65,11.3,56)
+front.circle("Touch ID",glass,0,-60.65,10.22,56)
+front.rounded("Receiver lip",coal,0,60.25,11.25,1.62,.81)
+front.rounded("Receiver",hole,0,60.25,10.8,1.18,.59)
+front.circle("FaceTime HD",coal,-10.5,60.25,2.46)
+front.circle("Front lens",lens,-10.5,60.25,1.69)
+front.circle("Ambient sensor",hole,0,64.2,1.78)
+front.build()
+
+rear=Inlays(-3.55,"Back")
+rear.rounded("Back plate",alloy,0,0,60,131.2,7.25,12)
 for s in (-1,1):
     y=s*57.15
-    pad("Antenna",0,y,60.0,2.1,.1,-3.59,-3.53,band,"Back")
-    for side in (-1,1):
-        strip,quads=[],[]
-        for i in range(len(profile)-1):
-            (z,a),(z2,b)=profile[i:i+2]
-            points=[(side*(33.58-inset),y+dy,j) for inset,j,dy in [(a,z,-1.05),(b,z2,-1.05),(b,z2,1.05),(a,z,1.05)]]
-            if side==1: points.reverse()
-            strip.extend(points)
-            quads.append(tuple(range(len(strip)-4,len(strip))))
-        obj("Antenna edge",strip,quads,band,"Back")
+    rear.rounded("Antenna",band,0,y,60.5,2.1,.1)
 cx,cy=24.9,62.05
-loft("Lens barrel",cx,cy,7.65,7.65,3.825,[(-4.38,.34),(-4.24,.14),(-3.77,.02),(-3.44,0)],edge,"Camera",n=12)
-for i,(d,z,m) in enumerate([(6.85,-4.41,mirror),(6.1,-4.45,hole),(3.7,-4.48,lens),(2.6,-4.51,hole)]):
-    disc("Rear optics %d"%i,cx,cy,d,z,z+.09,m,"Camera",n=10)
-disc("Lens reflection",cx+.8,cy+.9,.8,-4.54,-4.49,sky,"Camera")
-disc("Rear mic",19.55,cy,1.25,-3.63,-3.51,hole,"Camera")
-disc("Flash rim",14.95,cy,4.48,-3.61,-3.52,steel,"Camera")
-disc("True Tone flash",14.95,cy,3.92,-3.66,-3.6,flash,"Camera")
+loft("Lens barrel",cx,cy,7.65,7.65,3.825,[(-4.38,.34),(-4.24,.14),(-3.77,.02),(-3.44,0)],edge,"Camera",n=12,caps=(False,True))
+optics=Inlays(-4.38,"Camera")
+optics.circle("Barrel rim",edge,cx,cy,6.97,48)
+for i,(d,m) in enumerate([(6.85,mirror),(6.1,hole),(3.7,lens),(2.6,hole)]):
+    optics.circle("Rear optics %d"%i,m,cx,cy,d,40)
+optics.circle("Lens reflection",sky,cx+.8,cy+.9,.8)
+optics.build()
+rear.circle("Rear mic",hole,19.55,cy,1.25)
+rear.circle("Flash rim",steel,14.95,cy,4.48)
+rear.circle("True Tone flash",flash,14.95,cy,3.92)
 
-# Side keys, SIM tray and bottom ports. X-plane local width runs along -Z.
-for name,side,y,length in (("Lock",1,35.6,10.6),("Volume +",-1,35.6,10.6),
-                           ("Volume -",-1,21.8,10.6),("Silent",-1,49.1,6.1)):
-    a,b=sorted((side*33.12,side*33.63))
-    pad(name+" seat",0,y,2.95,length+.56,1.475,a,b,coal,"Controls","X")
-    a,b=sorted((side*33.55,side*34.06))
-    pad(name,0,y,2.28,length,1.14,a,b,alloy,"Controls","X")
-pad("SIM outline",0,6.5,2.95,15.9,1.47,33.18,33.60,steel,"Controls","X")
-pad("Nano SIM",0,6.5,2.58,15.53,1.29,33.52,33.64,alloy,"Controls","X")
-disc("Ejector",0,.43,.96,33.59,33.7,hole,"Controls","X",4)
+# Partition the curved edges in (length, height), then wrap the triangles
+# around the same profile as the corners. Don't span a bevel with a flat face.
+def side_panel(width,normal,group):
+    part=Inlays(normal,group)
+    a,b=profile[0][0],profile[-1][0]
+    part.add("Shell",alloy,[(-width,a),(width,a),(width,b),(-width,b)])
+    return part
 
-def port(name,x,w,h):
-    pad(name+" rim",x,0,w+.55,h+.55,(h+.55)/2,68.12,69.2,steel,"Ports","Y")
-    pad(name,x,0,w,h,h/2,69.18,69.25,hole,"Ports","Y")
-port("Lightning",0,8.35,2.64)
-port("Headphones",-20.6,3.54,3.54)
+def inset(z):
+    for (a,i),(b,j) in zip(profile,profile[1:]):
+        if z<=b: return i+(j-i)*(z-a)/(b-a)
+    return profile[-1][1]
+
+def creases(width):
+    return [((-width,z),(width,z)) for z,_ in profile[1:-1]]
+
+for side in (-1,1):
+    part=side_panel(58.35,side,"Controls")
+    for y in (-57.15,57.15):
+        part.rounded("Antenna edge",band,y,0,2.1,8,.1)
+    if side==1:
+        part.rounded("SIM outline",steel,6.5,0,15.9,2.95,1.47)
+        part.rounded("Nano SIM",alloy,6.5,0,15.53,2.58,1.29)
+        part.circle("Ejector",hole,.43,0,.96,16)
+    keys=[("Lock",35.6,10.6)] if side==1 else [
+        ("Volume +",35.6,10.6),("Volume -",21.8,10.6),("Silent",49.1,6.1)]
+    for name,y,length in keys:
+        part.rounded(name+" seat",coal,y,0,length+.56,2.95,1.475)
+        a,b=sorted((side*33.26,side*34.06))
+        loft(name,0,y,2.28,length,1.14,[(a,0),(b,0)],alloy,"Controls","X",5)
+    part.build(lambda y,z: (side*(33.55-inset(z)),y,z),creases(58.35))
+
+bottom=side_panel(22.75,1,"Ports")
+for name,x,w,h in [("Lightning",0,8.35,2.64),("Headphones",-20.6,3.54,3.54)]:
+    bottom.rounded(name+" rim",steel,x,0,w+.55,h+.55,(h+.55)/2)
+    bottom.rounded(name,hole,x,0,w,h,h/2)
 for x in (-7.35,7.35):
-    disc("Pentalobe",x,0,1.65,68.9,69.22,steel,"Ports","Y",4)
-    disc("Screw drive",x,0,.68,69.21,69.26,hole,"Ports","Y",3)
+    bottom.circle("Pentalobe",steel,x,0,1.65,16)
+    bottom.circle("Screw drive",hole,x,0,.68,12)
 for i in range(6):
-    disc("Loudspeaker",11.62+i*2.52,0,1.63,68.9,69.23,hole,"Ports","Y",4)
-disc("Mic",-14.7,0,1.48,68.91,69.24,hole,"Ports","Y",4)
+    bottom.circle("Loudspeaker",hole,10.18+i*2.29,0,1.63,16)
+bottom.circle("Mic",hole,-14.7,0,1.48,16)
+bottom.build(lambda x,z: (x,inset(z)-69.15,z),creases(22.75))
 
 # Draw the two outlines in coordinates as seen from the rear.
 def emblem(name,start,curves):
@@ -159,9 +222,7 @@ def emblem(name,start,curves):
             uv=[(1-a)**3*p[k]+3*(1-a)**2*a*q[k]+3*(1-a)*a*a*r[k]+a**3*t[k] for k in (0,1)]
             contour.append((-uv[0],32-uv[1],-3.61))
         p=t
-    area=sum(a[0]*b[1]-a[1]*b[0] for a,b in zip(contour,contour[1:]+contour[:1]))
-    if area>0: contour.reverse()
-    obj(name,contour,[tuple(range(len(contour)))],mirror,"Branding")
+    rear.add(name,mirror,contour)
 
 emblem("Badge",(0,-3.7),[
     ((2,-4.32),(4.34,-5.3),(6.27,-2.8)),
@@ -175,6 +236,9 @@ emblem("Badge",(0,-3.7),[
 emblem("Leaf",(.04,-4.6),[
     ((-.11,-6.59),(1.82,-8.51),(3.56,-8.62)),
     ((3.66,-6.47),(1.71,-4.56),(.04,-4.6))])
+
+parts["Branding"]=bpy.data.collections.new("Branding")
+root.children.link(parts["Branding"])
 
 def inscription(body,y,size):
     font=bpy.data.curves.new('Engraving','FONT')
@@ -195,10 +259,18 @@ def inscription(body,y,size):
     parts['Branding'].objects.link(label)
     return label
 
-inscription("iPhone",-31.8,5.45)
-pad("S frame",0,-37.4,3.8,3.8,.85,-3.60,-3.52,steel,"Branding")
-pad("S inset",0,-37.4,3.24,3.24,.57,-3.64,-3.59,alloy,"Branding")
-inscription("S",-37.4,3.25).location.z=-3.7
+def engrave(text,y,size):
+    label=inscription(text,y,size)
+    label.data.calc_loop_triangles()
+    for triangle in label.data.loop_triangles:
+        rear.add(text,steel,[(-p.x,p.y+y) for p in (label.data.vertices[i].co for i in triangle.vertices)])
+    bpy.data.objects.remove(label,do_unlink=True)
+
+engrave("iPhone",-31.8,5.45)
+rear.rounded("S frame",steel,0,-37.4,3.8,3.8,.85)
+rear.rounded("S inset",alloy,0,-37.4,3.24,3.24,.57)
+engrave("S",-37.4,3.25)
+rear.build()
 inscription("Designed by Apple in California   Assembled in China",-44.25,1.16)
 inscription("Model A1688",-45.76,1.1)
 bpy.context.view_layer.update()
@@ -214,7 +286,7 @@ steps=24
 for j,(y,slope,curve) in enumerate(rows):
     for k in range(steps+1):
         t=k/steps*2-1
-        points.append((29.21*t,y+slope*t+curve*sin(t*3),3.62))
+        points.append((screen_w/2*t,y+slope*t+curve*sin(t*3),front.z))
         if k and j:
             i=len(points)-1
             faces.append((i-1,i,i-steps-1,i-steps-2))
@@ -290,7 +362,7 @@ scene.render.resolution_y=1440
 scene.render.resolution_percentage=100
 scene.render.film_transparent=True
 
-# Bake per-vertex shading for one cached runtime mesh. Blender is right-handed,
+# Bake per-vertex shading for the cached runtime meshes. Blender is right-handed,
 # while the Source triangle list expects the winding reversed.
 def export(path):
     vertices,indices,lookup,display=[],[],{},[]
@@ -318,6 +390,20 @@ def export(path):
                     vertices.append(key)
                     lookup[key]=len(vertices)
                 (display if m==wall else indices).append(lookup[key])
+    # Catch hidden caps even when they are buried below the cover. Test the
+    # quantized geometry that the game actually loads, not the Blender view.
+    samples=[Vector((x,y)) for x in (-2700,17,2700) for y in (-4950,11,4950)]
+    def coverage(stream):
+        counts=[0]*len(samples)
+        for start in range(0,len(stream),3):
+            tri=[vertices[i-1] for i in stream[start:start+3]]
+            if min(p[2] for p in tri)<0: continue
+            xy=[Vector(p[:2]) for p in tri]
+            for i,point in enumerate(samples):
+                if intersect_point_tri_2d(point,*xy): counts[i]+=1
+        return counts
+    assert not any(coverage(indices)), "Another face spans the LCD cutout"
+    assert all(n==1 for n in coverage(display)), "Missing or overlapping LCD triangles"
     assert len(indices)<65535
     data=json.dumps([vertices,indices,display],separators=(',',':')).encode('ascii')
     blob=lzma.compress(data,format=lzma.FORMAT_ALONE,preset=6)

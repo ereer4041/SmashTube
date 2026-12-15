@@ -1,5 +1,6 @@
 local ST = SmashTube
 local white=Color(250,251,255)
+local plane=3.55/25.4 -- flush with the front inlays in build.py
 local finish=CreateMaterial("st_six_alloy","UnlitGeneric",{
     ["$basetexture"]="models/debug/debugwhite",["$vertexcolor"]="1",
     ["$model"]="1",["$nocull"]="0"
@@ -121,23 +122,34 @@ end
 function ST.DrawPhone(pos,ang,pitch,near,owner)
     transform:SetTranslation(pos)
     transform:SetAngles(ang)
-    local front=(EyePos()-pos):Dot(ang:Up())>0
+    local screen=pos+ang:Up()*plane
+    local detailed=near and (EyePos()-screen):Dot(ang:Up())>0
     local light=render.GetLightColor(pos)
     local gain=math.Clamp(0.53+light:Length()*0.29,0.53,0.88)
     finish:SetVector("$color2",Vector(gain,gain,gain))
     render.SetMaterial(finish)
     cam.PushModelMatrix(transform)
         body:Draw()
-        if front then render.SetMaterial(lcd) display:Draw() end
+        -- Test against the hand and world normally. Write LCD depth only
+        -- after the wallpaper, UI and damage have been composited together.
+        render.SetMaterial(lcd)
+        if detailed then render.OverrideDepthEnable(true,false) end
+        display:Draw()
     cam.PopModelMatrix()
-    if not near or not front then return end
-    local screen=pos+ang:Up()*(3.74/25.4)
+    if not detailed then return end
     cam.Start3D2D(screen,ang,0.004)
         lockScreen(pitch)
     cam.End3D2D()
     if IsValid(owner) and owner:GetNW2Int("st.cracks")>0 then
-        cam.Start3D2D(screen+ang:Up()*0.002,ang,0.01)
+        cam.Start3D2D(screen+ang:Up()*0.006,ang,0.01)
             damage(owner)
         cam.End3D2D()
     end
+    render.OverrideDepthEnable(false,false)
+    render.OverrideColorWriteEnable(true,false)
+    render.SetMaterial(lcd)
+    cam.PushModelMatrix(transform)
+        display:Draw()
+    cam.PopModelMatrix()
+    render.OverrideColorWriteEnable(false,true)
 end

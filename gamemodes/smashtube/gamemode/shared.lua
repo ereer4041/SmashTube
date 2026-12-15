@@ -5,7 +5,7 @@ GM.Author = "SmashTube"
 GM.Website = "https://github.com/ereer4041/SmashTube"
 
 SmashTube = SmashTube or {}
-SmashTube.Version = "0.0.2-dev.9"
+SmashTube.Version = "0.0.2-dev.10"
 
 function SmashTube.CanReach(ply, phone)
     local eye = ply:EyePos()
