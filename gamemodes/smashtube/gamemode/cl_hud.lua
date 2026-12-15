@@ -81,10 +81,11 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     local edit=ST.Editing()
     if edit and not ST.Classic() and ST.SwipeStrength>0 and drawBack==0 then
         local ready=ST.SwipeStrength>=ST.ThrowThreshold
-        local fill=math.min(1,ST.SwipeStrength/ST.ThrowCap)
-        local mark=math.Round(156*ST.ThrowThreshold/ST.ThrowCap)
+        local mark=22
+        local width=ready and mark+(156-mark)*ST.SwipePower(ST.SwipeStrength)
+            or mark*ST.SwipeStrength/ST.ThrowThreshold
         draw.RoundedBox(4,x-80,y+36,160,9,ink)
-        draw.RoundedBox(2,x-78,y+38,math.max(1,156*fill),5,ready and lime or muted)
+        draw.RoundedBox(2,x-78,y+38,math.max(1,width),5,ready and lime or muted)
         surface.SetDrawColor(color_white)
         surface.DrawRect(x-78+mark,y+35,2,11)
         if ready then text("Отпусти ЛКМ",x,y+58,lime) end
