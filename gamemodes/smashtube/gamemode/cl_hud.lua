@@ -136,7 +136,9 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     draw.SimpleText("SmashTube","ST.Name",l+15,t+9,color_white)
     draw.SimpleText("ST    /    "..ST.Version,"ST.Key",l+345,t+13,muted,TEXT_ALIGN_RIGHT)
     local title,tip
-    if edit and not ST.Classic() then
+    if ST.InspectBack() then
+        title,tip="iPhone 6s   ·   Серый космос","ПКМ   Повернуть    ·    Отпусти B для возврата"
+    elseif edit and not ST.Classic() then
         if input.IsMouseDown(MOUSE_RIGHT) then
             title,tip="ПКМ   Поворот кисти","Отпусти, чтобы выровнять телефон"
         elseif ST.Preview then
@@ -151,14 +153,16 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     elseif away then
         title,tip="E   Поймать в воздухе или поднять",hits>0 and "Пик удара   "..math.Round(p:GetNW2Int("st.peak")*0.0254,1).." м/с     ·     R   Новый" or "R   Заменить телефон"
     elseif not ST.Classic() then
-        title,tip="ЛКМ   Взмах и бросок    ·    ПКМ   Поворот","СКМ   Подкинуть   ·   G   Уронить   ·   R   Новый"
+        title,tip="ЛКМ   Взмах    ·    ПКМ   Поворот    ·    B   Корпус","СКМ   Подкинуть   ·   G   Уронить   ·   R   Новый"
     else
         title,tip="ЛКМ   Удержи и брось    ·    ПКМ   Подкинуть","G   Уронить     ·     Alt   Осмотр     ·     R   Новый"
     end
     draw.SimpleText(title,"ST.Key",l+15,t+38,lime)
     draw.SimpleText(tip,"ST.Key",l+15,t+60,color_white)
     local action,tint
-    if away then
+    if ST.InspectBack() then
+        action,tint="4,7″     ·     143 г     ·     7,1 мм",lime
+    elseif away then
         action=canKick and "X   Замахнись и пни" or "Для пинка подойди к телефону на земле"
         tint=canKick and lime or muted
     elseif charge>0 then

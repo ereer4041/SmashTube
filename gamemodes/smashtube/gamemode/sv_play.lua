@@ -60,12 +60,12 @@ local function registerHit(p,emitter,speed,hit,factor)
     p:SetNW2Int("st.peak",math.max(p:GetNW2Int("st.peak"),math.Round(speed)))
     p:SetNW2Float("st.impact",CurTime())
 
-    local edge=math.max(math.abs(hit.x)/1.54,math.abs(hit.y)/3.15)
+    local edge=math.max(math.abs(hit.x)/ST.Device.half.x,math.abs(hit.y)/ST.Device.half.y)
     local stress=speed * (hit.z >= 0 and 1 or 0.79) * (edge>0.85 and 1.15 or 1) * factor
     local count=p:GetNW2Int("st.cracks")
     if stress>155 and count<6 then
-        local x=math.Clamp(hit.x*100,-132,132)
-        local y=math.Clamp(-hit.y*100,-282,282)
+        local x=math.Clamp(hit.x*100,-114,114)
+        local y=math.Clamp(-hit.y*100,-240,240)
         p:SetNW2Vector("st.hit"..(count+1),Vector(x,y,math.min(stress,900)))
         p:SetNW2Int("st.cracks",count+1)
         emitter:EmitSound("physics/glass/glass_impact_bullet"..math.random(1,4)..".wav",72,math.random(104,123),0.7)
@@ -114,7 +114,7 @@ local function release(p,mode,force)
         if not pos then return end
     else
         local goal=ST.GripTarget(eye,a,d,false)
-        local box=Vector(3.6,3.6,3.6)
+        local box=ST.Device.hull
         local tr=util.TraceHull({start=eye,endpos=goal,mins=-box,maxs=box,filter=p,mask=MASK_SOLID})
         if tr.StartSolid or tr.HitPos:DistToSqr(eye)<25 then return end
         pos,velocity,spin=tr.HitPos,p:GetVelocity(),Vector(20,25,5)
@@ -232,7 +232,7 @@ local function strike(p,power)
     if IsValid(tr.Entity) and tr.Entity:GetClass()=="prop_physics" then
         local body=tr.Entity:GetPhysicsObject()
         if IsValid(body) and body:IsMotionEnabled() then
-            body:ApplyForceOffset(forward*(speed*0.22),tr.HitPos)
+            body:ApplyForceOffset(forward*(speed*ST.Device.mass),tr.HitPos)
         end
     end
 end
@@ -306,7 +306,7 @@ end)
 
 -- Sweep between actual hand samples, not along the crosshair. Only a fast
 -- movement into a surface can damage the device. Rotation alone never counts.
-local sweepBox=Vector(1.65,1.65,2.85)
+local sweepBox=Vector(1.42,1.42,2.48)
 function ST.Sweep(p,d,now)
     if not held(p) or p.STCharge or p.STAction or p.STSwing or p:GetInfoNum("st_classic",0)==1 then return end
     local eye,a=p:EyePos(),p:EyeAngles()
@@ -338,7 +338,7 @@ function ST.Sweep(p,d,now)
     local rot=Angle(a.p+10+twist.x*44,a.y+13+twist.y*60,-5)
     local x,y=-normal:Dot(rot:Right()),-normal:Dot(rot:Up())
     local k=math.max(math.abs(x),math.abs(y),0.18)
-    local hit=Vector(1.52*x/k,3.13*y/k,normal:Dot(rot:Forward())*0.2)
+    local hit=Vector(ST.Device.half.x*x/k,ST.Device.half.y*y/k,normal:Dot(rot:Forward())*ST.Device.half.z)
     p.STRebound=now+0.24
     p:SetNW2Float("st.rebound",now)
     p:SetNW2Vector("st.normal",normal)

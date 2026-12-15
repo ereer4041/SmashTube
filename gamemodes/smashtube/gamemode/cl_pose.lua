@@ -1,14 +1,14 @@
 local ST = SmashTube
 local prefix = "ValveBiped.Bip01_R_"
 local up = Vector(0,0,1)
-local hull = Vector(3.55,3.55,3.55)
+local hull = ST.Device.hull
 local states = setmetatable({}, {__mode="k"})
 
 -- Screen coordinates in Source units: right, top, toward the viewer.
 local function grip(ent, pos, a, shoulder, side, open)
     local right, top, front = a:Forward(), -a:Right(), a:Up()
     local function point(x,y,z)
-        return pos + right*x + top*y + front*z
+        return pos + right*(x*0.87) + top*(y*0.90) + front*(z*0.96)
     end
     local function bone(name, start, finish, rollAxis)
         local id = ent:LookupBone(prefix .. name)
@@ -104,6 +104,9 @@ local function solve(ply, eye, view, first)
     local extension=dragging and ST.Extension(d) or 0
     local target = ST.GripTarget(eye,view,d,dragging) - f*(windup*3.1)
         + b*(x-5.2-d.x*8.6) + u*(y+3.2-d.y*6.6)
+    if first and ST.InspectBack() then
+        target=eye+f*(12.6+d.z*1.6)+b*2-u*0.65
+    end
     -- Pull the device down as well as back, so it doesn't cover the view near a wall.
     local trace = {start=eye, endpos=target, mins=-hull, maxs=hull, filter=ply, mask=MASK_SOLID}
     local tr = util.TraceHull(trace)
@@ -178,6 +181,13 @@ end
 -- Keep the last grip relative to the camera. The server releases immediately,
 -- so this short follow-through never delays the throw or moves the physics prop.
 local hand = {}
+-- Local inspection only. Keep the physics orientation and throwing hand unchanged.
+function ST.InspectBack()
+    local p=LocalPlayer()
+    return ST.Active(p) and not p:GetNW2Bool("st.away") and input.IsKeyDown(KEY_B)
+        and not input.IsMouseDown(MOUSE_LEFT) and not input.IsKeyDown(KEY_X)
+        and not p:IsTyping() and not gui.IsGameUIVisible() and not vgui.CursorVisible()
+end
 local function releasePose(ply,eye,view)
     if not hand.time then return end
     local t = CurTime()-hand.time
@@ -237,7 +247,10 @@ hook.Add("PostDrawOpaqueRenderables","ST.FirstPerson",function(depth, sky, sky3d
         render.SuppressEngineLighting(false)
         render.ResetModelLighting(1,1,1)
     end
-    if not away then ST.DrawPhone(pos,ang,pitch,true,ply) end
+    if not away then
+        if ST.InspectBack() then ang:RotateAroundAxis(-ang:Right(),180) end
+        ST.DrawPhone(pos,ang,pitch,true,ply)
+    end
 end)
 
 hook.Add("PrePlayerDraw","ST.WorldGrip",function(ply)

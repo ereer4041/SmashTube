@@ -5,7 +5,7 @@ GM.Author = "SmashTube"
 GM.Website = "https://github.com/ereer4041/SmashTube"
 
 SmashTube = SmashTube or {}
-SmashTube.Version = "0.0.2-dev.8"
+SmashTube.Version = "0.0.2-dev.9"
 
 function SmashTube.CanReach(ply, phone)
     local eye = ply:EyePos()
@@ -16,6 +16,10 @@ function SmashTube.CanReach(ply, phone)
 end
 
 local ST = SmashTube
+-- 1 Source unit = 25.4 mm. Keep the body, damage and contact tests in sync.
+ST.Device={name="iPhone 6s",finish="Space Gray",mass=0.143,
+    half=Vector(33.55,69.15,3.55)/25.4, hull=Vector(3.1,3.1,3.1)}
+local half=ST.Device.half
 -- View aim, strength and launch point are shared by the preview and server.
 ST.ChargeTime=1.15
 function ST.ThrowPower(elapsed)
@@ -23,7 +27,7 @@ function ST.ThrowPower(elapsed)
     return t*(0.38+0.62*t)
 end
 
-local launchHull=Vector(3.6,3.6,3.6)
+local launchHull=ST.Device.hull
 function ST.ThrowPlan(p,power)
     local eye,a=p:EyePos(),p:EyeAngles()
     local goal=eye+a:Forward()*18+a:Right()*4-a:Up()*2.5
@@ -36,7 +40,7 @@ function ST.ThrowPlan(p,power)
 end
 
 -- Sweep short sections of the flight. VPhysics handles the actual impacts.
-local radius=Vector(2,2,2)
+local radius=Vector(1.75,1.75,1.75)
 function ST.Flight(p,pos,velocity)
     local points={pos}
     local gravity=physenv.GetGravity()
@@ -124,14 +128,14 @@ function ST.StrikeTrace(p, eye, view, twist)
     local xAxis, yAxis = face:Forward(), -face:Right()
     for x=-1,1 do
         for y=-1,1 do
-            local offset = xAxis*(x*1.52) + yAxis*(y*3.13)
+            local offset = xAxis*(x*half.x) + yAxis*(y*half.y)
             local origin = aim + offset
             local tr = util.TraceLine({start=origin,endpos=origin+f*30,filter=p,mask=MASK_SOLID})
             if tr.StartSolid then return nil, face end
             if tr.Hit and tr.Fraction*30 < depth then
                 depth = tr.Fraction*30
                 contact = tr
-                point = Vector(x*1.52, y*3.13, face:Up():Dot(tr.HitNormal)>0 and -0.2 or 0.2)
+                point = Vector(x*half.x, y*half.y, face:Up():Dot(tr.HitNormal)>0 and -half.z or half.z)
             end
         end
     end
@@ -153,11 +157,11 @@ function ST.CanKick(p, device)
     return not tr.Hit and device:GetVelocity():Length()<100
 end
 
-local phone = {Type="anim", Base="base_anim", PrintName="ST / Drop test", Spawnable=false}
+local phone = {Type="anim", Base="base_anim", PrintName=ST.Device.name, Spawnable=false}
 if SERVER then
     function phone:Initialize()
         self:SetModel("models/props_lab/clipboard.mdl")
-        self:PhysicsInitBox(Vector(-1.54,-3.15,-0.23),Vector(1.54,3.15,0.23))
+        self:PhysicsInitBox(-half,half)
         self:SetMoveType(MOVETYPE_VPHYSICS)
         self:SetSolid(SOLID_VPHYSICS)
         self:EnableCustomCollisions(true)
@@ -165,7 +169,7 @@ if SERVER then
         self:DrawShadow(false)
         local phys = self:GetPhysicsObject()
         if IsValid(phys) then
-            phys:SetMass(0.22)
+            phys:SetMass(ST.Device.mass)
             phys:SetMaterial("plastic_barrel")
             -- Stock box drag flattens a face-down fall at ~600 HU/s.
             -- Leave VPhysics damping, gravity and server-wide limits untouched.
