@@ -100,7 +100,7 @@ local function solve(ply, eye, view, first)
     x=x+windup*2.6
     y=y+windup*2
     local dragging=ply:GetNW2Bool("st.dragging")
-    if first then dragging=not ST.Classic() and ST.Editing() and (ST.SwipeMode() and input.IsMouseDown(MOUSE_LEFT) or not ST.SwipeMode() and not input.IsKeyDown(KEY_LALT)) end
+    if first then dragging=ST.Dragging() end
     local extension=dragging and ST.Extension(d) or 0
     local target = ST.GripTarget(eye,view,d,dragging) - f*(windup*3.1)
         + b*(x-5.2-d.x*8.6) + u*(y+3.2-d.y*6.6)
@@ -185,7 +185,7 @@ local function releasePose(ply,eye,view)
     local open = 1-math.max(0,1-t/0.115)^2
     local down = math.max(0,(t-0.09)/0.27)^2
     local push = open*(1-down)
-    local power = hand.power
+    local power = CurTime()<ST.ReleaseUntil and ST.ReleasePower or hand.power
     local pos, ang = LocalToWorld(hand.pos,hand.ang,eye,view)
     local rise = ply:GetNW2Int("st.vertical")>180 and 3.2 or 0
     local goal = pos + view:Forward()*((2+power*5)*push-7*down)

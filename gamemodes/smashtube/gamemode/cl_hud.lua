@@ -16,8 +16,7 @@ local function text(str,x,y,col)
     draw.SimpleText(str,"ST.Key",x,y,col,TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
 end
 
-local function trajectory(p, power)
-    local pos,velocity=ST.ThrowPlan(p,power)
+local function trajectory(p,pos,velocity)
     if not pos then return end
     local points,impact=ST.Flight(p,pos,velocity)
     local last
@@ -79,9 +78,24 @@ hook.Add("HUDPaint", "ST.GripHints", function()
         draw.RoundedBox(6,mx-65,my-14,130,28,ink)
         text(not point.visible and "Сзади   "..dist.." м" or reach and action or dist.." м",mx,my,reach and lime or color_white)
         if point.visible then text("▼",mx,my+20,lime) end
+    elseif not away and ST.Preview then
+        local v=ST.Preview
+        local pos,velocity,_,kind=ST.GesturePlan(p,v.x,v.y,v.d,v.overhand)
+        local y0=ScrH()-100
+        if pos then
+            trajectory(p,pos,velocity)
+            local title=kind=="pitch" and "ВПЕРЁД" or kind=="lob" and "ВВЕРХ" or "ВЗМАХ"
+            draw.RoundedBox(8,x-118,y0-23,236,63,ink)
+            draw.RoundedBox(3,x-100,y0+5,200,6,muted)
+            draw.RoundedBox(3,x-100,y0+5,math.max(1,200*v.power),6,lime)
+            text(title.."   "..math.Round(v.power*100).."%",x,y0-8,lime)
+            text("Отпусти ЛКМ   ·   ПКМ  отмена",x,y0+25,color_white)
+        else
+            text("Нет места для броска",x,y0,fire)
+        end
     elseif charge>0 then
         local force=ST.ThrowPower(now-charge)
-        trajectory(p,force)
+        trajectory(p,ST.ThrowPlan(p,force))
         local y0=ScrH()-100
         draw.RoundedBox(8,x-118,y0-23,236,63,ink)
         draw.RoundedBox(3,x-100,y0+5,200,6,muted)
@@ -117,41 +131,26 @@ hook.Add("HUDPaint", "ST.GripHints", function()
         text(direction.."    "..string.format("%.1f",math.abs(vz)*0.0254).." м/с",x,41,lime)
     end
     local edit=ST.Editing()
-    if edit and ST.SwipeMode() and ST.SwipeStrength>0 and drawBack==0 then
-        local ready=ST.SwipeStrength>=ST.ThrowThreshold
-        local mark=22
-        local width=ready and mark+(156-mark)*ST.SwipePower(ST.SwipeStrength)
-            or mark*ST.SwipeStrength/ST.ThrowThreshold
-        draw.RoundedBox(4,x-80,y+36,160,9,ink)
-        draw.RoundedBox(2,x-78,y+38,math.max(1,width),5,ready and lime or muted)
-        surface.SetDrawColor(color_white)
-        surface.DrawRect(x-78+mark,y+35,2,11)
-        if ready then text("Отпусти ЛКМ",x,y+58,lime) end
-    end
     local l,t=24,ScrH()-154
     draw.RoundedBox(8,l,t,370,130,ink)
     draw.SimpleText("SmashTube","ST.Name",l+15,t+9,color_white)
     draw.SimpleText("ST    /    "..ST.Version,"ST.Key",l+345,t+13,muted,TEXT_ALIGN_RIGHT)
     local title,tip
-    if edit and ST.SwipeMode() then
+    if edit and not ST.Classic() then
         if input.IsMouseDown(MOUSE_RIGHT) then
             title,tip="ПКМ   Поворот кисти","Отпусти, чтобы выровнять телефон"
-        elseif ST.Shoulder then
-            title,tip="ЗАМАХ   Рука за плечом","Резко вниз и отпусти ЛКМ для броска вперёд"
-        elseif ST.SwipeStrength>=ST.ThrowThreshold then
-            title,tip="БРОСОК   Отпусти ЛКМ","Останови руку, чтобы сохранить хват"
+        elseif ST.Preview then
+            title,tip="Отпусти ЛКМ для броска","Кольцо показывает первое касание"
+        elseif ST.Offset.y>=0.45 then
+            title,tip="Рука поднята","Взмахни вниз и отпусти ЛКМ для броска вперёд"
         else
-            title,tip="ЛКМ   Веди рукой","Резко взмахни и отпусти для броска"
+            title,tip="ЛКМ   Веди рукой","Взмахни и отпусти ЛКМ, пока виден пунктир"
         end
-    elseif edit and not ST.Classic() then
-        title,tip="ПКМ   Двигать рукой    ·    Alt   Вращать","Колесо   Ближе / дальше"
     elseif edit then
         title,tip="Мышь   Переместить    ·    ПКМ   Повернуть","Колесо   Ближе / дальше"
     elseif away then
         title,tip="E   Поймать в воздухе или поднять",hits>0 and "Пик удара   "..math.Round(p:GetNW2Int("st.peak")*0.0254,1).." м/с     ·     R   Новый" or "R   Заменить телефон"
-    elseif not ST.Classic() and not ST.SwipeMode() then
-        title,tip="ЛКМ   Сила броска   ·   ПКМ   Рука","СКМ   Подкинуть   ·   G   Уронить   ·   R   Новый"
-    elseif ST.SwipeMode() then
+    elseif not ST.Classic() then
         title,tip="ЛКМ   Взмах и бросок    ·    ПКМ   Поворот","СКМ   Подкинуть   ·   G   Уронить   ·   R   Новый"
     else
         title,tip="ЛКМ   Удержи и брось    ·    ПКМ   Подкинуть","G   Уронить     ·     Alt   Осмотр     ·     R   Новый"
@@ -164,10 +163,8 @@ hook.Add("HUDPaint", "ST.GripHints", function()
         tint=canKick and lime or muted
     elseif charge>0 then
         action,tint="Кольцо   Примерное место удара",lime
-    elseif edit and ST.SwipeMode() then
-        action,tint="Вверх   Подброс    ·    Вправо-вверх   Замах",muted
     elseif edit and not ST.Classic() then
-        action,tint="X   Ударить о поверхность",muted
+        action,tint="Вверх   Подброс    ·    ПКМ   Отменить бросок",muted
     elseif edit then
         action,tint="Резко сдвинь кисть и нажми G для броска",lime
     else

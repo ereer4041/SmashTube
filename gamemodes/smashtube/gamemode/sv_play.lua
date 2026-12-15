@@ -106,11 +106,14 @@ local function release(p,mode,force)
     local eye,a=p:EyePos(),p:EyeAngles()
     local d,r=p:GetNW2Vector("st.offset"),p:GetNW2Vector("st.rotation")
     local pos,velocity,spin
-    if mode=="throw" then
+    if mode=="gesture" then
+        pos,velocity,spin=ST.GesturePlan(p,force.x,force.y,d,force.overhand)
+        if not pos then return end
+    elseif mode=="throw" then
         pos,velocity,spin=ST.ThrowPlan(p,force)
         if not pos then return end
     else
-        local goal=ST.GripTarget(eye,a,d,mode=="gesture")
+        local goal=ST.GripTarget(eye,a,d,false)
         local box=Vector(3.6,3.6,3.6)
         local tr=util.TraceHull({start=eye,endpos=goal,mins=-box,maxs=box,filter=p,mask=MASK_SOLID})
         if tr.StartSolid or tr.HitPos:DistToSqr(eye)<25 then return end
@@ -125,10 +128,7 @@ local function release(p,mode,force)
     phone:Spawn()
     local phys=phone:GetPhysicsObject()
     if not IsValid(phys) then phone:Remove() return end
-    if mode=="gesture" then
-        velocity=velocity+force.velocity
-        spin=force.spin
-    elseif mode=="drop" and p:GetInfoNum("st_classic",0)==1 and p:KeyDown(IN_WALK) then
+    if mode=="drop" and p:GetInfoNum("st_classic",0)==1 and p:KeyDown(IN_WALK) then
         local flick=ST.Flick(p,a,CurTime())
         velocity=velocity+flick
         spin=spin+Vector(flick:Dot(a:Up()),-flick:Dot(a:Right()),0)
@@ -181,8 +181,8 @@ hook.Add("KeyPress","ST.Play",function(p,key)
         clearCharge(p)
     elseif held(p) and not p.STAction and not p.STSwing then
         local classic=p:GetInfoNum("st_classic",0)==1
-        if key==IN_ATTACK and (classic or p:GetInfoNum("st_swipe",0)==0)
-            and not p:KeyDown(IN_ATTACK2) and not (classic and p:KeyDown(IN_WALK)) then
+        if key==IN_ATTACK and classic
+            and not p:KeyDown(IN_ATTACK2) and not p:KeyDown(IN_WALK) then
             p.STCharge=CurTime()
             p:SetNW2Float("st.charge",p.STCharge)
         elseif key==IN_ATTACK2 and classic and not p:KeyDown(IN_WALK) then
@@ -355,15 +355,12 @@ function ST.Gesture(p,toss,x,y,d,armed)
         or now<(p.STNextGesture or 0) or now<(p.STRebound or 0) then return end
     p.STNextGesture=now+0.12
     if toss then release(p,"toss") return end
-    if p:GetInfoNum("st_swipe",0)~=1 then return end
-    local velocity,spin=ST.SwipeVelocity(p:EyeAngles(),x,y,armed)
-    if not velocity then return end
-    if armed and y < -105 and -y > math.abs(x)*0.45 then d=Vector(0.18,0.12,0) end
+    if x*x+y*y<ST.ThrowThreshold^2 then return end
     ST.Sweep(p,d,now)
     if now<(p.STRebound or 0) then return end
     p:SetNW2Vector("st.offset",d)
     p.STPreviousHand=nil
-    release(p,"gesture",{velocity=velocity,spin=spin})
+    release(p,"gesture",{x=x,y=y,overhand=armed})
 end
 
 util.AddNetworkString("SmashTube.Gesture")

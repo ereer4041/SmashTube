@@ -5,7 +5,7 @@ GM.Author = "SmashTube"
 GM.Website = "https://github.com/ereer4041/SmashTube"
 
 SmashTube = SmashTube or {}
-SmashTube.Version = "0.0.2-dev.7"
+SmashTube.Version = "0.0.2-dev.8"
 
 function SmashTube.CanReach(ply, phone)
     local eye = ply:EyePos()
@@ -54,9 +54,9 @@ function ST.Flight(p,pos,velocity)
     return points,false
 end
 
--- Gestures use a short time window, independent of render and packet rates.
-ST.ThrowThreshold = 116
-ST.ThrowCap = 620
+-- Mouse travel over a stroke, in scaled input units.
+ST.ThrowThreshold = 100
+ST.ThrowCap = 540
 
 -- Separate the intent to let go from the amount of energy in a throw.
 -- Leave room for a gentle toss before ramping up to the old maximum.
@@ -65,25 +65,26 @@ function ST.SwipePower(magnitude)
     return t*(0.22+0.78*t)
 end
 
-function ST.SwipeVelocity(view,x,y,armed)
+function ST.SwipeVelocity(view,x,y,overhand)
     local magnitude=math.sqrt(x*x+y*y)
     if magnitude<ST.ThrowThreshold then return end
     local strength=ST.SwipePower(magnitude)
-    local direction=(view:Forward()*0.94 + view:Right()*(x/magnitude)
-        + view:Up()*(y/magnitude)):GetNormalized()
+    local lateral,vertical=x/magnitude,y/magnitude
+    local direction=view:Forward()+view:Right()*lateral+view:Up()*vertical
     local speed=32+803*strength
-    local spin=Vector(340*y/magnitude,-340*x/magnitude,80)*(0.12+0.88*strength)
-    if armed and y < -105 and -y > math.abs(x)*0.45 then
-        -- A downward stroke from the shoulder is a forward pitch.
-        local aim=Angle(math.Clamp(view.p-8,-85,85),view.y,0)
-        return aim:Forward()*(155+680*math.sqrt(strength)),Vector(220+450*strength,0,45)
+    local spin=Vector(340*vertical,-340*lateral,80)*(0.12+0.88*strength)
+    local kind="swing"
+    if overhand and -vertical>0.6 then
+        -- Pitch forward from a raised hand. Preserve sideways steering.
+        direction=view:Forward()+view:Right()*lateral+view:Up()*0.10
+        spin=Vector(530,-260*lateral,45)*(0.12+0.88*strength)
+        kind="pitch"
+    elseif vertical>0.92 then
+        direction=Vector(0,0,1)+view:Right()*lateral
+        speed=50+385*strength
+        kind="lob"
     end
-    if y>=170 and math.abs(x)<=y*0.42 then
-        -- World up even if the player is already looking skyward.
-        local lift=math.Clamp((y-170)/450,0,1)
-        return Vector(0,0,155+280*lift),Vector(145+500*lift,0,25)
-    end
-    return direction*speed,spin
+    return direction:GetNormalized()*speed,spin,kind
 end
 
 function ST.Extension(d)
@@ -93,13 +94,19 @@ end
 function ST.GripTarget(eye,a,d,swing)
     local goal=eye+a:Forward()*(18.4+d.z*4.3+(swing and ST.Extension(d) or 0))+a:Right()*(5.2+d.x*8.6)+a:Up()*(-3.2+d.y*6.6)
     if not swing then return goal end
-    local level=Angle(0,a.y,0)
-    local rise=math.Clamp((d.y-0.18)/0.82,0,1)
-    local shoulder=math.Clamp((d.x-0.28)/0.55,0,1)
-    local overhead=eye+level:Forward()*(5-12*shoulder)+level:Right()*(3+8*d.x)+Vector(0,0,15-6*shoulder)
-    local low=math.Clamp((-d.y-0.55)/0.45,0,1)
-    if a.p<20 then goal=goal-level:Forward()*low*7-Vector(0,0,low*7) end
-    return LerpVector(rise*rise*(3-2*rise),goal,overhead)
+    -- Keep the grip in view while drawing back and reading the arc.
+    return goal - a:Forward()*math.max(0,d.y)*6 + a:Up()*math.max(0,d.y)*2
+end
+
+-- Same quantized hand position, velocity and collision sweep on both sides.
+function ST.GesturePlan(p,x,y,d,overhand)
+    local eye,a=p:EyePos(),p:EyeAngles()
+    local velocity,spin,kind=ST.SwipeVelocity(a,x,y,overhand)
+    if not velocity then return end
+    local tr=util.TraceHull({start=eye,endpos=ST.GripTarget(eye,a,d,true),
+        mins=-launchHull,maxs=launchHull,filter=p,mask=MASK_SOLID})
+    if tr.StartSolid or tr.HitPos:DistToSqr(eye)<25 then return end
+    return tr.HitPos,p:GetVelocity()+velocity,spin,kind
 end
 
 ST.SwingTime = 0.12

@@ -12,8 +12,6 @@ function ST.Active(ply)
 end
 
 local classic=CreateClientConVar("st_classic","0",true,true,"Classic Alt grip controls",0,1)
-local swipe=CreateClientConVar("st_swipe","0",true,true,"Throw by mouse swipe instead of holding left click",0,1)
-function ST.SwipeMode() return swipe:GetBool() and not ST.Classic() end
 local gain=CreateClientConVar("st_hand_gain","1",true,false,"Hand gesture sensitivity",0.25,3)
 local camera=CreateClientConVar("st_camera","1",true,false,"Camera follow and sway",0,1)
 local function available()
@@ -28,40 +26,78 @@ end
 function ST.Editing()
     if not available() then return false end
     if ST.Classic() then return input.IsKeyDown(KEY_LALT) end
-    return (ST.SwipeMode() and input.IsMouseDown(MOUSE_LEFT)) or input.IsMouseDown(MOUSE_RIGHT)
+    return input.IsMouseDown(MOUSE_LEFT) or input.IsMouseDown(MOUSE_RIGHT)
 end
 
 local function limit(v)
     return math.Clamp(v,-1,1)
 end
 
--- Keep raw movement even at the edge of the arm's reach.
-local samples={}
-ST.Shoulder=false
-local high=0
-function ST.RecentMotion(history,now)
-    local x,y=0,0
-    for i=#history,1,-1 do
-        local s=history[i]
-        if now-s.time>0.1 then
-            table.remove(history,i)
-        else
-            x,y=x+s.x,y+s.y
-        end
-    end
-    return x,y
-end
-
-local tracking, cancelled, middle=false,false,false
+-- Track the strongest part of one continuous stroke. A pause gives the
+-- player time to see the last preview. Waiting never adds power.
+local stroke
+local cancelled,middle=false,false
 local lag=Vector()
 local followThrough=Vector()
+ST.Preview=nil
+ST.ReleasePower=0
+ST.ReleaseUntil=0
+
+function ST.AddMotion(s,now,dx,dy,height)
+    if dx==0 and dy==0 then return end
+    if not s.last or now-s.last>0.12 then
+        s.samples={}
+        s.newStroke=true
+        s.high=height
+        s.reversed=0
+    end
+    s.last=now
+    s.high=math.max(s.high,height)
+    local x,y=0,0
+    for i=#s.samples,1,-1 do
+        local v=s.samples[i]
+        if now-v.time>=0.12 then
+            table.remove(s.samples,i)
+        else
+            x,y=x+v.x,y+v.y
+        end
+    end
+    -- Ignore small corrections, but never mix the backswing into the throw.
+    local axis=s.peak
+    local ax,ay=axis and axis.x or x,axis and axis.y or y
+    local reverse=-(ax*dx+ay*dy)/math.max(1,math.sqrt(ax*ax+ay*ay))
+    s.reversed=math.max(0,s.reversed+reverse)
+    if s.reversed>=12 then
+        s.samples={}
+        s.peak=nil
+        s.reversed=0
+        x,y=0,0
+        s.high=height
+    end
+    s.samples[#s.samples+1]={time=now,x=dx,y=dy}
+    x=math.Clamp(math.Round(x+dx),-1023,1023)
+    y=math.Clamp(math.Round(y+dy),-1023,1023)
+    local sq=x*x+y*y
+    if sq>=ST.ThrowThreshold^2 and (s.newStroke or not s.peak or sq>s.peak.sq or now>s.peak.untilTime) then
+        s.newStroke=false
+        s.peak={x=x,y=y,sq=sq,overhand=s.high>=0.45 and y<0,untilTime=now+0.30}
+    end
+end
+
+function ST.ReadStroke(s,now,offset)
+    if not s or not s.peak then return end
+    if now>s.peak.untilTime then s.peak=nil return end
+    local peak=s.peak
+    local d=Vector(math.Round(offset.x*127),math.Round(offset.y*127),math.Round(offset.z*127))/127
+    return {x=peak.x,y=peak.y,overhand=peak.overhand,d=d,power=ST.SwipePower(math.sqrt(peak.sq))}
+end
+
 local function begin()
-    if tracking or cancelled then return end
-    samples={}
-    high=0
-    ST.Shoulder=false
-    tracking=true
-    cancelled=false
+    if not stroke and not cancelled then stroke={} end
+end
+
+function ST.Dragging()
+    return stroke~=nil and not cancelled and not ST.Classic()
 end
 
 function ST.MouseDelta(a,dx,dy,d,follow)
@@ -75,29 +111,19 @@ hook.Add("InputMouseApply","ST.Drag",function(cmd,dx,dy,angles)
     if not ST.Editing() then return end
     local legacy=ST.Classic()
     local rotate=input.IsMouseDown(MOUSE_RIGHT)
-    if not legacy and not ST.SwipeMode() then
-        rotate=input.IsKeyDown(KEY_LALT)
-    end
-    if ST.SwipeMode() and input.IsMouseDown(MOUSE_LEFT) then begin() end
+    if not legacy and input.IsMouseDown(MOUSE_LEFT) then begin() end
     if rotate then
         ST.Rotation.x=limit(ST.Rotation.x+dy/230)
         ST.Rotation.y=limit(ST.Rotation.y-dx/260)
-        if tracking then cancelled=true end
+        if stroke then cancelled=true end
     else
         local scale=legacy and 1 or gain:GetFloat()
         dx,dy=dx*scale,dy*scale
+        local height=ST.Offset.y
         ST.Offset.x=limit(ST.Offset.x+dx/300)
         ST.Offset.y=limit(ST.Offset.y-dy/230)
-        if not legacy and tracking and not cancelled then
-            if ST.Offset.x>=0.58 and ST.Offset.y>=0.57 and not ST.Shoulder then
-                ST.Shoulder=true
-                high=ST.Offset.y
-                samples={}
-            end
-            if ST.Shoulder then high=math.max(high,ST.Offset.y) end
-            if dx~=0 or dy~=0 then
-                samples[#samples+1]={time=RealTime(),x=dx,y=-dy}
-            end
+        if ST.Dragging() then
+            ST.AddMotion(stroke,RealTime(),dx,-dy,height)
             angles=ST.MouseDelta(angles,dx,dy,ST.Offset,camera:GetFloat())
             lag.x=math.Clamp(lag.x+dx*0.006,-2.1,2.1)
             lag.y=math.Clamp(lag.y+dy*0.005,-1.7,1.7)
@@ -107,50 +133,46 @@ hook.Add("InputMouseApply","ST.Drag",function(cmd,dx,dy,angles)
     return true
 end)
 
-local function sendGesture(toss,x,y)
-    if not toss then
-        followThrough:Set(Vector(math.Clamp(x*0.005,-2,2),math.Clamp(y*0.005,-2,2),0))
+local function sendGesture(v)
+    local d=v and v.d or ST.Offset
+    if v then
+        followThrough:Set(Vector(math.Clamp(v.x*0.005,-2,2),math.Clamp(v.y*0.005,-2,2),0))
+        ST.ReleasePower=v.power
+        ST.ReleaseUntil=CurTime()+0.25
     end
     net.Start("SmashTube.Gesture")
-    net.WriteBool(toss)
-    net.WriteBool(ST.Shoulder and high-ST.Offset.y>0.34)
-    net.WriteInt(math.Clamp(math.Round(x),-1023,1023),11)
-    net.WriteInt(math.Clamp(math.Round(y),-1023,1023),11)
-    net.WriteInt(math.Round(ST.Offset.x*127),8)
-    net.WriteInt(math.Round(ST.Offset.y*127),8)
-    net.WriteInt(math.Round(ST.Offset.z*127),8)
+    net.WriteBool(v==nil)
+    net.WriteBool(v and v.overhand or false)
+    net.WriteInt(v and v.x or 0,11)
+    net.WriteInt(v and v.y or 0,11)
+    net.WriteInt(math.Round(d.x*127),8)
+    net.WriteInt(math.Round(d.y*127),8)
+    net.WriteInt(math.Round(d.z*127),8)
     net.SendToServer()
 end
 
-ST.SwipeStrength=0
 hook.Add("Think","ST.Gesture",function()
-    local left=ST.SwipeMode() and input.IsMouseDown(MOUSE_LEFT)
+    local left=input.IsMouseDown(MOUSE_LEFT)
     local mid=input.IsMouseDown(MOUSE_MIDDLE)
-    local canUse=not ST.Classic() and available() and not input.IsKeyDown(KEY_X)
+    local p=LocalPlayer()
     local now=RealTime()
     lag:Mul(math.exp(-FrameTime()*13))
     followThrough:Mul(math.exp(-FrameTime()*7))
-    ST.SwipeStrength=0
-    if not canUse then
-        tracking,cancelled=false,left
-        if #samples>0 then samples={} end
+    ST.Preview=nil
+    if ST.Classic() or not available() or input.IsKeyDown(KEY_X)
+        or CurTime()-p:GetNW2Float("st.rebound")<0.24 then
+        stroke,cancelled=nil,left
     elseif left then
         begin()
         if input.IsMouseDown(MOUSE_RIGHT) then cancelled=true end
-        local x,y=ST.RecentMotion(samples,now)
-        if not cancelled then ST.SwipeStrength=math.sqrt(x*x+y*y) end
-    elseif tracking then
-        local x,y=ST.RecentMotion(samples,now)
-        if not cancelled and x*x+y*y>=ST.ThrowThreshold^2 then sendGesture(false,x,y) end
-        tracking=false
-        samples={}
-        cancelled=false
+        if not cancelled then ST.Preview=ST.ReadStroke(stroke,now,ST.Offset) end
+    elseif stroke or cancelled then
+        local v=ST.ReadStroke(stroke,now,ST.Offset)
+        if v and not cancelled and not input.IsMouseDown(MOUSE_RIGHT) then sendGesture(v) end
+        stroke,cancelled=nil,false
     elseif mid and not middle then
-        sendGesture(true,0,0)
-    else
-        cancelled=false
+        sendGesture()
     end
-    if not tracking or cancelled then ST.Shoulder=false end
     middle=mid
 end)
 
@@ -182,8 +204,7 @@ hook.Add("Think", "ST.SendGrip", function()
         previous = ""
         return
     end
-    local dragging=not ST.Classic() and ST.Editing() and
-        (ST.SwipeMode() and tracking and not cancelled or not ST.SwipeMode() and not input.IsKeyDown(KEY_LALT))
+    local dragging=ST.Dragging()
     if not ST.Editing() then
         local depth=ST.Offset.z
         local decay = math.exp(-FrameTime() * 9)
