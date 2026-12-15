@@ -94,6 +94,7 @@ local function release(p,mode,force)
     phone.ReachAt=CurTime()+0.23
     p.STPhone=phone
     p:SetNW2Entity("st.device",phone)
+    p:SetNW2Int("st.vertical",math.Round(velocity.z))
     p:SetNW2Bool("st.landed",false)
     p:SetNW2Bool("st.away",true)
     p:SetNW2Int("st.hits",0)

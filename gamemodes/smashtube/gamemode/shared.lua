@@ -5,7 +5,7 @@ GM.Author = "SmashTube"
 GM.Website = "https://github.com/ereer4041/SmashTube"
 
 SmashTube = SmashTube or {}
-SmashTube.Version = "0.0.2-dev"
+SmashTube.Version = "0.0.2-dev.2"
 
 function SmashTube.CanReach(ply, phone)
     local eye = ply:EyePos()
@@ -29,8 +29,22 @@ if SERVER then
         if IsValid(phys) then
             phys:SetMass(0.22)
             phys:SetMaterial("plastic_barrel")
+            -- Stock box drag flattens a face-down fall at ~600 HU/s.
+            -- Leave VPhysics damping, gravity and server-wide limits untouched.
+            phys:EnableDrag(false)
             phys:Wake()
         end
+    end
+    -- Only the owner needs telemetry. Keep it visible even outside the phone's PVS.
+    function phone:Think()
+        local p=self:GetOwner()
+        if self.Landed or not IsValid(p) or p.STPhone~=self then return end
+        local phys=self:GetPhysicsObject()
+        if IsValid(phys) then
+            p:SetNW2Int("st.vertical", math.Round(phys:GetVelocity().z))
+        end
+        self:NextThink(CurTime()+0.075)
+        return true
     end
     function phone:PhysicsCollide(data)
         SmashTube.Contact(self,data)

@@ -51,6 +51,12 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     elseif impact>0 and now-impact<1.5 then
         draw.SimpleTextOutlined("УДАР   ×"..hits.."    /    "..math.Round(p:GetNW2Int("st.peak")*0.0254,1).." м/с","ST.Name",x,90,fire,1,1,2,ink)
     end
+    if away and not p:GetNW2Bool("st.landed") then
+        local vz=p:GetNW2Int("st.vertical")
+        local direction=vz>0 and "ВВЕРХ" or "ПАДЕНИЕ"
+        draw.RoundedBox(6,x-104,24,208,34,ink)
+        text(direction.."    "..string.format("%.1f",math.abs(vz)*0.0254).." м/с",x,41,lime)
+    end
     local edit=ST.Editing()
     local l,t=24,ScrH()-130
     draw.RoundedBox(8,l,t,362,106,ink)
@@ -60,7 +66,7 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     if edit then
         title,tip="Мышь   Переместить    ·    ПКМ   Повернуть","Колесо   Ближе / дальше"
     elseif away then
-        title,tip="E   Поймать в воздухе или поднять","Пиковый удар   "..math.Round(p:GetNW2Int("st.peak")*0.0254,1).." м/с     ·     R   Новый"
+        title,tip="E   Поймать в воздухе или поднять",hits>0 and "Пик удара   "..math.Round(p:GetNW2Int("st.peak")*0.0254,1).." м/с     ·     R   Новый" or "R   Заменить телефон"
     else
         title,tip="ЛКМ   Удержи и брось    ·    ПКМ   Подкинуть","G   Уронить     ·     Alt   Осмотр     ·     R   Новый"
     end
