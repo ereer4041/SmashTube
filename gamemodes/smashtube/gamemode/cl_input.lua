@@ -35,6 +35,8 @@ end
 
 -- Keep raw movement even at the edge of the arm's reach.
 local samples={}
+ST.Shoulder=false
+local high=0
 function ST.RecentMotion(history,now)
     local x,y=0,0
     for i=#history,1,-1 do
@@ -54,6 +56,8 @@ local followThrough=Vector()
 local function begin()
     if tracking or cancelled then return end
     samples={}
+    high=0
+    ST.Shoulder=false
     tracking=true
     cancelled=false
 end
@@ -80,6 +84,12 @@ hook.Add("InputMouseApply","ST.Drag",function(cmd,dx,dy,angles)
         ST.Offset.x=limit(ST.Offset.x+dx/300)
         ST.Offset.y=limit(ST.Offset.y-dy/230)
         if not legacy and tracking and not cancelled then
+            if ST.Offset.x>=0.58 and ST.Offset.y>=0.57 and not ST.Shoulder then
+                ST.Shoulder=true
+                high=ST.Offset.y
+                samples={}
+            end
+            if ST.Shoulder then high=math.max(high,ST.Offset.y) end
             if dx~=0 or dy~=0 then
                 samples[#samples+1]={time=RealTime(),x=dx,y=-dy}
             end
@@ -98,6 +108,7 @@ local function sendGesture(toss,x,y)
     end
     net.Start("SmashTube.Gesture")
     net.WriteBool(toss)
+    net.WriteBool(ST.Shoulder and high-ST.Offset.y>0.34)
     net.WriteInt(math.Clamp(math.Round(x),-1023,1023),11)
     net.WriteInt(math.Clamp(math.Round(y),-1023,1023),11)
     net.WriteInt(math.Round(ST.Offset.x*127),8)
@@ -134,6 +145,7 @@ hook.Add("Think","ST.Gesture",function()
     else
         cancelled=false
     end
+    if not tracking or cancelled then ST.Shoulder=false end
     middle=mid
 end)
 

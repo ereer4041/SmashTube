@@ -98,6 +98,8 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     if edit and not ST.Classic() then
         if input.IsMouseDown(MOUSE_RIGHT) then
             title,tip="ПКМ   Поворот кисти","Отпусти, чтобы выровнять телефон"
+        elseif ST.Shoulder then
+            title,tip="ЗАМАХ   Рука за плечом","Резко вниз и отпусти ЛКМ для броска вперёд"
         elseif ST.SwipeStrength>=ST.ThrowThreshold then
             title,tip="БРОСОК   Отпусти ЛКМ","Останови руку, чтобы сохранить хват"
         else
@@ -119,7 +121,7 @@ hook.Add("HUDPaint", "ST.GripHints", function()
         action=canKick and "X   Замахнись и пни" or "Для пинка подойди к телефону на земле"
         tint=canKick and lime or muted
     elseif edit and not ST.Classic() then
-        action,tint="Колесо   Ближе / дальше    ·    X   Удар",muted
+        action,tint="Вверх   Подброс    ·    Вправо-вверх   Замах",muted
     elseif edit then
         action,tint="Резко сдвинь кисть и нажми G для броска",lime
     else

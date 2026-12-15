@@ -342,14 +342,15 @@ function ST.Sweep(p,d,now)
     p:ViewPunch(Angle(-speed*0.002,0,0))
 end
 
-function ST.Gesture(p,toss,x,y,d)
+function ST.Gesture(p,toss,x,y,d,armed)
     local now=CurTime()
     if not held(p) or p.STAction or p.STSwing or p.STCharge or p:GetInfoNum("st_classic",0)==1
         or now<(p.STNextGesture or 0) or now<(p.STRebound or 0) then return end
     p.STNextGesture=now+0.12
     if toss then release(p,"toss") return end
-    local velocity,spin=ST.SwipeVelocity(p:EyeAngles(),x,y)
+    local velocity,spin=ST.SwipeVelocity(p:EyeAngles(),x,y,armed)
     if not velocity then return end
+    if armed and y < -105 and -y > math.abs(x)*0.45 then d=Vector(0.18,0.12,0) end
     ST.Sweep(p,d,now)
     if now<(p.STRebound or 0) then return end
     p:SetNW2Vector("st.offset",d)
@@ -359,10 +360,10 @@ end
 
 util.AddNetworkString("SmashTube.Gesture")
 net.Receive("SmashTube.Gesture",function(bits,p)
-    if bits~=47 then return end
-    local toss=net.ReadBool()
+    if bits~=48 then return end
+    local toss,armed=net.ReadBool(),net.ReadBool()
     local x,y=net.ReadInt(11),net.ReadInt(11)
     local dx,dy,dz=net.ReadInt(8),net.ReadInt(8),net.ReadInt(8)
     local d=Vector(math.max(-127,dx),math.max(-127,dy),math.max(-127,dz))/127
-    ST.Gesture(p,toss,x,y,d)
+    ST.Gesture(p,toss,x,y,d,armed)
 end)

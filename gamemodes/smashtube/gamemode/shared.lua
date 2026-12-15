@@ -5,7 +5,7 @@ GM.Author = "SmashTube"
 GM.Website = "https://github.com/ereer4041/SmashTube"
 
 SmashTube = SmashTube or {}
-SmashTube.Version = "0.0.2-dev.5"
+SmashTube.Version = "0.0.2-dev.6"
 
 function SmashTube.CanReach(ply, phone)
     local eye = ply:EyePos()
@@ -27,7 +27,7 @@ function ST.SwipePower(magnitude)
     return t*(0.22+0.78*t)
 end
 
-function ST.SwipeVelocity(view,x,y)
+function ST.SwipeVelocity(view,x,y,armed)
     local magnitude=math.sqrt(x*x+y*y)
     if magnitude<ST.ThrowThreshold then return end
     local strength=ST.SwipePower(magnitude)
@@ -35,6 +35,16 @@ function ST.SwipeVelocity(view,x,y)
         + view:Up()*(y/magnitude)):GetNormalized()
     local speed=32+803*strength
     local spin=Vector(340*y/magnitude,-340*x/magnitude,80)*(0.12+0.88*strength)
+    if armed and y < -105 and -y > math.abs(x)*0.45 then
+        -- A downward stroke from the shoulder is a forward pitch.
+        local aim=Angle(math.Clamp(view.p-8,-85,85),view.y,0)
+        return aim:Forward()*(155+680*math.sqrt(strength)),Vector(220+450*strength,0,45)
+    end
+    if y>=170 and math.abs(x)<=y*0.42 then
+        -- World up even if the player is already looking skyward.
+        local lift=math.Clamp((y-170)/450,0,1)
+        return Vector(0,0,155+280*lift),Vector(145+500*lift,0,25)
+    end
     return direction*speed,spin
 end
 
@@ -43,7 +53,15 @@ function ST.Extension(d)
 end
 
 function ST.GripTarget(eye,a,d,swing)
-    return eye+a:Forward()*(18.4+d.z*4.3+(swing and ST.Extension(d) or 0))+a:Right()*(5.2+d.x*8.6)+a:Up()*(-3.2+d.y*6.6)
+    local goal=eye+a:Forward()*(18.4+d.z*4.3+(swing and ST.Extension(d) or 0))+a:Right()*(5.2+d.x*8.6)+a:Up()*(-3.2+d.y*6.6)
+    if not swing then return goal end
+    local level=Angle(0,a.y,0)
+    local rise=math.Clamp((d.y-0.18)/0.82,0,1)
+    local shoulder=math.Clamp((d.x-0.28)/0.55,0,1)
+    local overhead=eye+level:Forward()*(5-12*shoulder)+level:Right()*(3+8*d.x)+Vector(0,0,15-6*shoulder)
+    local low=math.Clamp((-d.y-0.55)/0.45,0,1)
+    if a.p<20 then goal=goal-level:Forward()*low*7-Vector(0,0,low*7) end
+    return LerpVector(rise*rise*(3-2*rise),goal,overhead)
 end
 
 ST.SwingTime = 0.12

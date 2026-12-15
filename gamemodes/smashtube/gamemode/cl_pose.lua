@@ -90,7 +90,8 @@ local function solve(ply, eye, view, first)
     local dragging=ply:GetNW2Bool("st.dragging")
     if first then dragging=not ST.Classic() and ST.Editing() and input.IsMouseDown(MOUSE_LEFT) end
     local extension=dragging and ST.Extension(d) or 0
-    local target = eye + f*(18.4 + d.z*4.3 + extension - windup*3.1) + b*x + u*y
+    local target = ST.GripTarget(eye,view,d,dragging) - f*(windup*3.1)
+        + b*(x-5.2-d.x*8.6) + u*(y+3.2-d.y*6.6)
     -- Pull the device down as well as back, so it doesn't cover the view near a wall.
     local trace = {start=eye, endpos=target, mins=-hull, maxs=hull, filter=ply, mask=MASK_SOLID}
     local tr = util.TraceHull(trace)
@@ -133,7 +134,7 @@ local function solve(ply, eye, view, first)
         pos=util.TraceHull(trace).HitPos
         face:RotateAroundAxis(face:Forward(),lift*18)
     end
-    return pos, face, r.x*44, (pos-eye):Dot(f), math.max(reach,extension/6.4)
+    return pos, face, r.x*44, (pos-eye):Length(), math.max(reach,extension/6.4)
 end
 
 if IsValid(ST.Arms) then ST.Arms:Remove() end
