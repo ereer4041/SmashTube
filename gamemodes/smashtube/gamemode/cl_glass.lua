@@ -127,118 +127,171 @@ local function grow(g,site,id,index)
     local edge=hub.spread<tau
     local cx,cy=hub.x,hub.y
     local function direction(q) return hub.angle+hub.spread*(q-0.5) end
+    -- Edge compression tends to open several neighbouring paths running
+    -- across the pane. Choose their overall direction once per damaged area.
+    if not hub.axis then
+        local a=hub.angle
+        if hub.spread<2 then
+            a=a+sign()*(rand()-0.47)*0.58
+        elseif edge then
+            local tangent=-cx*sin(a)+cy*cos(a)
+            local sense=abs(tangent)<21 and sign() or (tangent>0 and -1 or 1)
+            a=a+sense*(0.42+rand()*0.54)
+        end
+        hub.axis=a
+    end
     local branches={}
-    -- Long, slightly curved stress paths. Each fork starts exactly on a
-    -- parent segment. Unfinished tips can open further on the next impact.
-    local function path(x,y,a,length,width,depth)
+    -- A few narrow chips follow the main seam. Use a separate stream so
+    -- changing their appearance cannot change the path of a fracture.
+    local fleck=random(g.seed*8189+index*3299+id)
+    -- The opening swells locally, pinches back into a hairline and tapers
+    -- at the tip. Sparse forks leave large, readable patches of the LCD.
+    local function path(x,y,a,length,width,depth,openingTip)
         local remaining=length
-        local bend=(rand()-0.5)*0.009
-        local split=10+rand()*26
-        local shade=0.66+rand()*0.43
-        local slope=(rand()-0.5)*1.25
-        while remaining>0.55 and #g.lines<maxLines do
-            local step=min(remaining,depth==0 and 4+rand()*9 or 2.5+rand()*5.4)
-            local theta=a+(rand()-0.5)*(depth==0 and 0.21 or 0.32)
+        local bend=(rand()-0.5)*0.0025
+        local split=12+rand()*44
+        local slope=(rand()-0.5)*0.86
+        local opening=0.8+rand()*0.4
+        local last=openingTip or width*opening
+        local forked=false
+        while remaining>0.45 and #g.lines<maxLines do
+            local step=min(remaining,depth==0 and 4+rand()*8 or 2+rand()*6)
+            local theta=a+(rand()-0.5)*(depth==0 and 0.075 or 0.16)
             local u,v=x+cos(theta)*step,y+sin(theta)*step
-            local taper=0.56+0.44*min(1,remaining/42)
-            local w=width*taper*(0.89+0.19*rand())
-            local line,stop=segment(g,x,y,u,v,w,shade*(0.79+rand()*0.33),
-                theta+slope+(rand()-0.5)*0.34)
+            local kink=rand()<0.095
+            local taper=min(1,(remaining-step)/32)
+            opening=opening*0.55+0.12+rand()^2*0.57
+            if kink then opening=opening+0.52 end
+            local w=width*opening*(0.12+0.88*taper)
+            local line,stop=segment(g,x,y,u,v,last,0.62+rand()*0.42,
+                theta+slope+(rand()-0.5)*0.20)
             if not line then return end
-            if depth==0 then hub.trunks[#hub.trunks+1]=line end
+            line[8]=stop and (last+w)*0.5 or w
+            last=w
+            if depth==0 then
+                hub.trunks[#hub.trunks+1]=line
+                if max(line[5],line[8])>0.72 and fleck()<0.32 then
+                    local dx,dy=line[3]-x,line[4]-y
+                    local side=fleck()<0.5 and 1 or -1
+                    local span=side*(0.07+fleck()*0.19)
+                    local k=0.1+fleck()*0.73
+                    local px,py=x+dx*k-dy*span,y+dy*k+dx*span
+                    chip(g,x,y,px,py,line[3],line[4],8,76+fleck()*119)
+                    chip(g,x,y,px,py,px+dy*span*0.38,py-dx*span*0.38,
+                        200,108+fleck()*108,theta+side*0.73)
+                end
+            end
             if stop then return end
             remaining=remaining-step
             split=split-step
-            if split<0 and depth<2 and remaining>9 then
+            if split<0 and depth<2 and remaining>10 then
                 local side=sign()
-                local turn=side*(0.34+rand()*0.89)
-                branches[#branches+1]={u,v,theta+turn,min(remaining*(0.34+rand()*1.04),32+rand()*160),
-                    width*(0.52+rand()*0.27),depth+1}
-                a=a-side*(0.05+rand()*0.21)
-                split=18+rand()*61
+                local parallel=depth==0 and not forked and rand()<0.76
+                local turn=parallel and 0.055+rand()*0.16 or 0.43+rand()*0.98
+                local dist=parallel and remaining*(0.52+rand()*0.63)
+                    or min(remaining,5+rand()^2*(depth==0 and 59 or 19))
+                branches[#branches+1]={u,v,theta+side*turn,dist,
+                    width*(0.45+rand()*0.3),depth+1}
+                a=a-side*(0.015+rand()*0.075)
+                split=39+rand()*82
+                forked=true
             end
-            if rand()<0.115 then
-                a=a+(rand()-0.5)*0.65
-                bend=(rand()-0.5)*0.018
-                slope=slope+(rand()-0.5)*0.5
+            if kink then
+                a=a+(rand()-0.5)*(depth==0 and 0.31 or 0.56)
+                bend=(rand()-0.5)*0.0032
+                slope=slope+(rand()-0.5)*0.48
             end
             a=a+bend*step
             x,y=u,v
         end
-        if depth==0 then hub.tips[#hub.tips+1]={x,y,a,width} end
-    end
-    if tier>1 then
-        local tips=hub.tips
-        hub.tips={}
-        for i=1,#tips do
-            local t=tips[i]
-            path(t[1],t[2],t[3]+(rand()-0.5)*0.38,88+rand()*200,t[4]*0.89,0)
-        end
+        if depth==0 then hub.tips[#hub.tips+1]={x,y,a,width,last} end
     end
 
-    local count=tier==1 and (edge and 2 or 3) or (edge and 3 or 5)
-    local long=1+floor(rand()*count)
-    for i=1,count do
-        local a=direction((i-0.88+rand()*0.76)/count)
-        local len=i==long and (tier==1 and 54+rand()*125 or 218+rand()*295)
-            or (tier==1 and 9+rand()*45 or 35+rand()^2*252)
-        local w=i==long and 1.04+rand()*0.38 or 0.7+rand()*0.46
-        path(cx,cy,a,len,w,0)
+    local function fromRim(offset,angle,len,w)
+        local x,y=cx,cy
+        if edge then
+            local nx,ny=cos(hub.angle),sin(hub.angle)
+            local u,v=cx-offset*ny,cy+offset*nx
+            -- Follow the curved corner to the last point still on the cover.
+            for k=-29,30 do
+                local px,py=u+k*nx,v+k*ny
+                if inside(px,py) then x,y=px,py break end
+            end
+        end
+        path(x,y,angle,len,w,0)
     end
-    -- After crushing the source, fresh fractures often open a little
-    -- further out along a stressed edge or from a surviving main branch.
-    if tier>1 and #hub.trunks>0 then
+    local axis=hub.axis
+    if tier==1 then
+        path(cx,cy,axis,66+rand()*106,0.88+rand()*0.42,0)
+        if edge then
+            local side=sign()
+            fromRim(side*(3+rand()*9),axis+side*(0.05+rand()*0.2),
+                27+rand()*85,0.55+rand()*0.26)
+        else
+            path(cx,cy,axis+math.pi+(rand()-0.5)*0.55,27+rand()*94,0.82,0)
+        end
+    else
+        local tips=hub.tips
+        hub.tips={}
+        for _,tip in ipairs(tips) do
+            path(tip[1],tip[2],tip[3]+(rand()-0.5)*0.12,117+rand()*245,tip[4]*0.89,0,tip[5])
+        end
+        if edge then
+            local side=sign()
+            for j=1,2+min(tier-2,2) do
+                local dist=(4+rand()*12)*(1+0.55*j)
+                local turn=j==1 and 0.04+rand()*0.11 or 0.12+rand()*(0.09*tier)
+                fromRim(side*dist,axis+side*turn,143+rand()*249,0.64+rand()*0.59)
+                side=-side
+            end
+        else
+            for j=1,3 do
+                local a=axis+j*1.52+(rand()-0.5)*0.73
+                path(cx,cy,a,66+rand()*238,0.69+rand()*0.53,0)
+            end
+        end
         local n=#hub.trunks
-        for i=1,tier*3+1 do
-            local l=hub.trunks[1+floor(rand()*n)]
-            local dir=math.atan2(l[4]-l[2],l[3]-l[1])+sign()*(0.46+rand()*1.08)
-            local t=rand()
-            cut(l,t)
-            local x,y=l[1]+(l[3]-l[1])*t,l[2]+(l[4]-l[2])*t
-            path(x,y,dir,52+rand()^1.3*(118+tier*35),0.72+rand()*0.47,0)
+        if n>0 then
+            for j=1,tier*2-2 do
+                local l=hub.trunks[1+floor(rand()*n)]
+                local t=rand()
+                local x,y=l[1]+(l[3]-l[1])*t,l[2]+(l[4]-l[2])*t
+                local a=math.atan2(l[4]-l[2],l[3]-l[1])
+                local sweep=j==1 and 0.12+rand()*0.35 or 0.68+rand()*0.94
+                cut(l,t)
+                path(x,y,a+sign()*sweep,21+rand()*(45*tier),0.60+rand()*0.47,0)
+            end
         end
     end
     local i=1
-    while i<=#branches and i<=85 do
+    while i<=#branches and i<=56 do
         local b=branches[i]
         path(b[1],b[2],b[3],b[4],b[5],b[6])
         i=i+1
     end
 
-    -- Uneven transverse links start on existing radial paths and end at
-    -- their first intersection. Leave far more unbroken area away from a chip.
+    -- Short, angular ties between nearby cracks, mostly near a crushed rim.
     local near={}
-    local radius=13+tier*15
+    local radius=9+tier*11
     for _,l in ipairs(hub.trunks) do
         if (l[1]-cx)^2+(l[2]-cy)^2<radius*radius then near[#near+1]=l end
     end
-    for j=1,3+tier*5 do
-        local a=direction(rand())
-        path(cx,cy,a,5+rand()^2*radius,0.54+rand()*0.48,2)
+    for j=1,1+tier*2 do
+        path(cx,cy,direction(rand()),3+rand()^2*radius,0.54+rand()*0.5,2)
     end
     if #near>0 then
-        for j=1,6+tier*9 do
+        for j=1,tier*4 do
             local l=near[1+floor(rand()*#near)]
             local t=rand()
-            cut(l,t)
             local x,y=l[1]+(l[3]-l[1])*t,l[2]+(l[4]-l[2])*t
-            local r=math.sqrt((x-cx)^2+(y-cy)^2)
-            local side=sign()
-            local a=math.atan2(y-cy,x-cx)+side*1.54+(rand()-0.5)*0.74
-            local w=0.47+rand()*0.41
-            local step=1.6+r*0.11
-            for k=1,4+floor(rand()*8) do
-                local dir=a+(rand()-0.5)*0.57
-                local u,v=x+step*cos(dir),y+step*sin(dir)
-                local _,stop=segment(g,x,y,u,v,w,0.62+rand()*0.37,dir)
-                if stop then break end
-                x,y,a=u,v,a+side*(0.055+0.18*rand())
-            end
+            local a=math.atan2(l[4]-l[2],l[3]-l[1])+sign()*(0.94+rand()*0.89)
+            cut(l,t)
+            path(x,y,a,4+rand()*(6+tier*6),0.44+rand()*0.53,2)
         end
     end
     -- Pressure crushes an irregular patch. Thin translucent flakes at
     -- its edge catch more light than the exposed dark layer beneath them.
-    local size=1.35+tier*1.88
+    local size=0.55+tier*1.42
     local offset=direction(rand())
     local ox,oy=cx+cos(offset)*size*0.72,cy+sin(offset)*size*0.72
     local x,y
@@ -252,7 +305,7 @@ local function grow(g,site,id,index)
         end
         x,y=u,v
     end
-    for j=1,15+8*tier do
+    for j=1,3+6*tier do
         local a=direction(rand())
         local r=size*(0.25+rand()^1.8*3.2)
         local x,y=cx+cos(a)*r,cy+sin(a)*r
@@ -261,7 +314,7 @@ local function grow(g,site,id,index)
         local w=len*(0.11+rand()*0.51)
         local u,v=x+cos(dir)*len,y+sin(dir)*len
         local b,c=x-sin(dir)*w,y+cos(dir)*w
-        chip(g,x,y,u,v,b,c,rand()<0.48 and 13 or 188,38+rand()*89)
+        chip(g,x,y,u,v,b,c,rand()<0.76 and 9 or 109,46+rand()*93)
         chip(g,x,y,u,v,b,c,194+rand()*47,53+rand()*179,dir)
     end
 end

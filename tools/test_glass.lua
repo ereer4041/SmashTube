@@ -11,7 +11,7 @@ for _,h in ipairs({{215,-1.32,2.71},{380,-1.31,2.72},{421,-0.94,-0.53},
     assert(#g.lines==#fresh.lines and #g.chips==#fresh.chips)
     for i,l in ipairs(g.lines) do
         assert(G.Inside(l[1],l[2]) and G.Inside(l[3],l[4]))
-        for k=1,7 do assert(l[k]==fresh.lines[i][k]) end
+        for k=1,8 do assert(l[k]==fresh.lines[i][k]) end
     end
 end
 local replacement=D.Decode(D.Encode(s))
@@ -38,5 +38,25 @@ for _,y in ipairs({239,-237,-253}) do
     local h=G.Build({sites={{x=0,y=y}},seed=17,history="AA"})
     assert(#h.lines>0)
     for _,l in ipairs(h.lines) do assert(G.Inside(l[1],l[2]) and G.Inside(l[3],l[4])) end
+end
+-- Side contact produces long tapered seams that keep their exact endpoints
+-- when the opposite edge breaks. Light and dark wallpapers share this graph.
+local pane=D.New(6010)
+D.Impact(pane,276,Vector(-1.32,0.73,0.14),1)
+local first=G.Build(D.Decode(D.Encode(pane)))
+assert(first.hubs[1].x==-118 and first.hubs[1].y==-73)
+local long,thin,thick=false,false,false
+for _,l in ipairs(first.lines) do
+    if l[3]>15 then long=true end
+    if l[5]<0.32 then thin=true end
+    if l[5]>0.75 then thick=true end
+end
+assert(long and thin and thick)
+D.Impact(pane,198,Vector(-1.32,-0.07,0.14),1)
+D.Impact(pane,354,Vector(1.32,-0.43,0.14),1)
+assert(pane.panel==1 and pane.sites[3].lcd>0)
+local later=G.Build(D.Decode(D.Encode(pane)))
+for i,l in ipairs(first.lines) do
+    for k=1,8 do assert(l[k]==later.lines[i][k]) end
 end
 print("[SmashTube] Glass replay and intersection tests passed",#g.lines,faces)

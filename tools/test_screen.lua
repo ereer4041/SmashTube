@@ -18,6 +18,13 @@ D.Impact(s,175,face,1)
 local restored=D.Decode(D.Encode(s))
 assert(restored.history=="AABA" and restored.seed==42)
 assert(D.Encode(restored)==D.Encode(s))
+-- A side impact must not migrate along the rim to a corner.
+for _,p in ipairs({{-1.32,0.73,-118,-73},{1.32,-0.43,118,43},
+    {0.14,2.72,14,-258},{-0.65,-2.72,-65,258},{0,2.72,0,-258},{1.32,0,118,0}}) do
+    local rim=D.New(71)
+    D.Impact(rim,280,Vector(p[1],p[2],0.14),1)
+    assert(rim.sites[1].x==p[3] and rim.sites[1].y==p[4])
+end
 local rear=D.New()
 changed,cracked=D.Impact(rear,689,Vector(0,0,-0.14),1)
 assert(changed and not cracked and rear.panel==1 and rear.sites[1].lcd==1)

@@ -60,7 +60,7 @@ local function newSheet()
 end
 local function flush(sheet)
     if #sheet.data==0 then return end
-    sheet.mesh[#sheet.mesh+1]=bake(sheet.data,0.003)
+    sheet.mesh[#sheet.mesh+1]=bake(sheet.data,0.009)
     sheet.data={}
 end
 local function buffer(sheet)
@@ -68,11 +68,11 @@ local function buffer(sheet)
     return sheet.data
 end
 
-local function bevel(t,x,y,u,v,a,b,r,g,blue,opacity)
-    add(t,x,y,r,g,blue,opacity)
-    add(t,u,v,r,g,blue,opacity)
+local function bevel(t,x,y,u,v,a,b,r,g,blue,start,finish)
+    add(t,x,y,r,g,blue,start)
+    add(t,u,v,r,g,blue,finish)
     add(t,u+a,v+b,r,g,blue,0)
-    add(t,x,y,r,g,blue,opacity)
+    add(t,x,y,r,g,blue,start)
     add(t,u+a,v+b,r,g,blue,0)
     add(t,x+a,y+b,r,g,blue,0)
 end
@@ -105,16 +105,26 @@ local function glass(graph,prev)
         local dx,dy=u-x,v-y
         -- Thin branches need coverage across a pixel even at arm's length.
         -- Reduce opacity with width to keep their apparent weight.
-        local coverage=max(w,1.10)
-        shine=shine*(w/coverage)^0.83
+        local tail=l[8] or w
+        local coverage=max(0.94,(w+tail)*0.41)
+        local k0=min(1,w*shine/coverage)
+        local k1=min(1,tail*shine/coverage)
         local scale=coverage/math.sqrt(dx*dx+dy*dy)
         local a,b=-dy*scale,dx*scale
+        -- A thin opaque seam cuts light from the backlit pixels. The
+        -- much fainter specular edge sits to one side of that seam.
         local t=buffer(sheets[1])
-        bevel(t,x-a*0.25,y-b*0.25,u-a*0.25,v-b*0.25,-a*1.52,-b*1.52,4,8,15,199*shine)
-        bevel(t,x-a*0.25,y-b*0.25,u-a*0.25,v-b*0.25,a*1.05,b*1.05,9,13,22,157*shine)
+        bevel(t,x,y,u,v,-a*1.38,-b*1.38,1,3,7,253*k0,253*k1)
+        bevel(t,x,y,u,v,a*1.13,b*1.13,3,7,13,241*k0,241*k1)
         local f=buffer(light(l[7]))
-        bevel(f,x+a*0.17,y+b*0.17,u+a*0.17,v+b*0.17,a*1.37,b*1.37,231,246,255,252*shine)
-        bevel(f,x+a*0.17,y+b*0.17,u+a*0.17,v+b*0.17,-a*0.78,-b*0.78,179,204,238,211*shine)
+        bevel(f,x+a*0.42,y+b*0.42,u+a*0.42,v+b*0.42,a*1.09,b*1.09,209,234,248,207*k0,207*k1)
+        bevel(f,x+a*0.42,y+b*0.42,u+a*0.42,v+b*0.42,-a*0.73,-b*0.73,145,174,191,133*k0,133*k1)
+        -- Local flaking where the crack opens. Avoid a uniform-width stroke.
+        if w>0.82 and k0>k1*1.23 then
+            add(t,x,y,3,7,12,182*k0)
+            add(t,x+dx*0.47-a*1.51,y+dy*0.47-b*1.51,7,12,19,164*k0)
+            add(t,u,v,3,7,12,40*k1)
+        end
         if i%640==0 then freeze(i+1) end
     end
     ST.Glass.Facets(graph,function(x,y,a,b,c,d,angle,alpha)
@@ -126,7 +136,7 @@ local function glass(graph,prev)
     for _,c in ipairs(graph.chips) do
         local t=buffer(c[9] and light(c[9]) or sheets[1])
         local a,q=c[8],c[7]
-        if q>100 then a=a*0.60 end
+        if q>100 then a=a*0.4 end
         add(t,c[1],c[2],q,q+4,q+11,a)
         add(t,c[3],c[4],q,q+4,q+11,a*0.55)
         add(t,c[5],c[6],q,q+4,q+11,a*0.89)
@@ -135,17 +145,19 @@ local function glass(graph,prev)
     return sheets
 end
 
-local function drawGlass(sheets,dir,ang,gain)
+local function drawGlass(sheets,dir,ang,gain,stage)
     local x,y=dir:Dot(ang:Forward()),dir:Dot(ang:Right())
     local t=x*5.3+y*3.7+ang:Up().z*1.1+0.25
     -- Raised edges reflect ambient light most strongly at a grazing angle.
-    local level=(0.12+gain*0.84)*(0.77+min(0.52,(x*x+y*y)*1.25))
+    local edge=min(1,(x*x+y*y)*2.1)
+    local dark=stage==5 and 1 or stage==4 and 0.62 or 0
+    local level=(0.12+gain*0.88)*(0.125+dark*0.56+edge*0.81)
     for i,s in ipairs(sheets) do
         if i>1 then
             local mat=glint[i-1]
             local tilt=t-(i-1.5)*tau/bands
-            local shine=(0.5+cos(tilt)*0.5)^5
-            mat:SetFloat("$alpha",min(1,level*(0.24+0.81*shine)))
+            local shine=(0.5+cos(tilt)*0.5)^9
+            mat:SetFloat("$alpha",min(1,level*(0.19+0.92*shine)))
             render.SetMaterial(mat)
         end
         for _,m in ipairs(s.mesh) do m:Draw() end
@@ -169,11 +181,11 @@ local function pool(t,x,y,w,h,rand)
     local shape={}
     for i=1,46 do
         local a=i*tau/46
-        local r=1+0.12*sin(3*a+phase)+0.085*cos(7*a+phase)+rand()*0.10
+        local r=1+0.081*sin(3*a+phase)+0.052*cos(7*a+phase)+rand()*0.15
         shape[i]={r*cos(a)*w,r*sin(a)*h}
     end
-    for _,band in ipairs({{1.24,143,41,173,68},{1.13,32,14,78,194},
-        {1.06,50,24,64,210},{1,4,3,10,255}}) do
+    for _,band in ipairs({{1.16,71,41,92,55},{1.09,16,24,45,158},
+        {1.035,9,16,22,222},{1,2,4,7,255}}) do
         for i=0,#shape do
             local pt=shape[1+i%#shape]
             local u=clamp(x+pt[1]*band[1],-W,W)
@@ -257,7 +269,7 @@ local function panel(s)
                 local x=clamp(site.x,-W+6,W-6)
                 local y=clamp(site.y,-H+9,H-9)
                 local rand=randomFor(site,10)
-                local size=6+site.lcd*6+stage*3
+                local size=2.6+site.lcd*3.1+(stage-1)*3.9
                 pool(t,x,y,size,size*(0.6+rand()*0.68),rand)
                 local u,v=x+(rand()-0.5)*size*2.7,y+(rand()-0.5)*size*2.65
                 pool(t,clamp(u,-W,W),clamp(v,-H,H),size*0.26,size*0.18,rand)
@@ -287,7 +299,7 @@ local function refresh(p,raw)
     local old=cache[p]
     if old and old.raw==raw then return old end
     local s=D.Decode(raw)
-    local c={raw=raw,panel=panel(s)}
+    local c={raw=raw,panel=panel(s),stage=s.panel}
     if #s.history>0 then
         local graph=old and old.graph
         if graph and graph.history==s.history and ST.Glass.Extends(s,graph) then
@@ -310,7 +322,7 @@ for i=0,58 do
     local y=i<18 and -261+2*i or i>40 and 261-2*(58-i) or (i-29)*20.5
     local r=max(0,abs(y)-229)
     local x=89+math.sqrt(32^2-r*r)
-    cover[i]={Vector(-x*0.01,-y*0.01,plane+0.002),Vector(x*0.01,-y*0.01,plane+0.002)}
+    cover[i]={Vector(-x*0.01,-y*0.01,plane+0.008),Vector(x*0.01,-y*0.01,plane+0.008)}
 end
 local function sheen(dir,ang,gain)
     local tilt=dir:Dot(ang:Forward())
@@ -344,6 +356,6 @@ function ST.DrawScreenDamage(p,model,pos,ang,gain)
         local near=dir:LengthSqr()<40^2
         dir:Normalize()
         if near then sheen(dir,ang,gain) end
-        if c and c.glass then drawGlass(c.glass,dir,ang,gain) end
+        if c and c.glass then drawGlass(c.glass,dir,ang,gain,c.stage) end
     cam.PopModelMatrix()
 end

@@ -23,8 +23,9 @@ function D.Impact(s,speed,hit,hardness)
     local dx,dy=math.max(0,math.abs(x)-88),math.max(0,math.abs(y)-228)
     local radius=math.sqrt(dx*dx+dy*dy)
     if radius>30 then
-        x=(x<0 and -1 or 1)*(88+math.floor(dx*30/radius))
-        y=(y<0 and -1 or 1)*(228+math.floor(dy*30/radius))
+        -- On a straight edge only the coordinate normal to the rim moves.
+        if dx>0 then x=(x<0 and -1 or 1)*(88+math.floor(dx*30/radius)) end
+        if dy>0 then y=(y<0 and -1 or 1)*(228+math.floor(dy*30/radius)) end
     end
     local nearest,dist=nil,math.huge
     for _,v in ipairs(s.sites) do
