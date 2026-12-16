@@ -1,6 +1,6 @@
 # SmashTube
 
-**Мультиплеерный режим для Garry’s Mod про жизнь техтокера.** Рабочее название · Игровой прототип 0.0.3-dev.1
+**Мультиплеерный режим для Garry’s Mod про жизнь техтокера.** Рабочее название · Игровой прототип 0.0.3-dev.2
 
 [Установка и управление](docs/PROTOTYPE.md) · [Дизайн-документ](docs/GDD.md) · [План разработки](docs/ROADMAP.md) · [English](#english)
 
@@ -17,9 +17,9 @@
 
 ## Состояние проекта
 
-В **0.0.3-dev.1** можно испытать iPhone 6s в цвете «Серый космос». В новом хвате мизинец поддерживает нижнюю грань. Зажми ПКМ, чтобы поднести экран ближе, или B, чтобы осмотреть крышку. [Исходник модели для Blender](tools/iphone6s/build.py) входит в репозиторий.
+В **0.0.3-dev.2** можно испытать iPhone 6s в цвете «Серый космос». В новом хвате мизинец поддерживает нижнюю грань. Зажми ПКМ, чтобы поднести экран ближе, или B, чтобы осмотреть крышку. [Исходник модели для Blender](tools/iphone6s/build.py) входит в репозиторий.
 
-Стекло и матрица повреждаются отдельно. Подними телефон после падения и наклони его на свету. Удар в тот же угол может продлить старые трещины. Если матрица пострадала, под стеклом могут появиться пятна и полосы. Состояние обеих деталей видно внизу слева.
+Стекло и матрица повреждаются отдельно. Подними телефон после падения и наклони его на свету. Ветви расходятся от места удара и останавливаются на старых трещинах. При повороте кисти свет ловят отдельные грани. Если матрица пострадала, под стеклом могут появиться пятна и полосы. Состояние обеих деталей видно внизу слева.
 
 Зажми ЛКМ и веди руку мышью. Подними телефон, взмахни вниз и отпусти ЛКМ, чтобы бросить вперёд. Для подброса взмахни вверх. Сила зависит от движения мыши. Пунктир показывает траекторию до первого касания, кольцо — примерное место удара. Чтобы сохранить хват, нажми ПКМ или дождись исчезновения пунктира.
 
@@ -31,4 +31,4 @@
 
 SmashTube is a planned Garry’s Mod multiplayer gamemode about repairing second-hand phones and filming crash tests. Players can trade parts, build studios and run their own short-video channels on community maps.
 
-Prototype 0.0.3-dev.1 includes an original Space Gray iPhone 6s model. Hold B to inspect the back. Copy the gamemodes folder into GarrysMod/garrysmod, select SmashTube and start gm_construct. Hold left click to move the hand. Raise it and swing down to pitch forward, or flick upward to toss. Release while the dotted arc is visible. Throw power comes from mouse motion. Right click cancels a throw. Hold right click alone for a closer look and move the mouse to tilt the screen. Glass fractures and LCD faults accumulate independently and persist through pickup. Scroll to adjust reach, middle click to toss, E to catch, G to drop, X to strike or kick and R for a fresh phone. No Workshop dependencies.
+Prototype 0.0.3-dev.2 includes an original Space Gray iPhone 6s model. Hold B to inspect the back. Copy the gamemodes folder into GarrysMod/garrysmod, select SmashTube and start gm_construct. Hold left click to move the hand. Raise it and swing down to pitch forward, or flick upward to toss. Release while the dotted arc is visible. Throw power comes from mouse motion. Right click cancels a throw. Hold right click alone for a closer look and move the mouse to tilt the screen. Glass fractures and LCD faults accumulate independently and persist through pickup. Cracks stop at older fractures. Small facets catch the light as you tilt the glass. Scroll to adjust reach, middle click to toss, E to catch, G to drop, X to strike or kick and R for a fresh phone. No Workshop dependencies.

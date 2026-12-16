@@ -1,11 +1,11 @@
 -- Screen-only damage. Positions use hundredths of a Source unit, +Y down.
 -- One short NW2 string is an atomic snapshot, including after a pickup/PVS change.
 local ST=SmashTube
-local D={maxSites=12}
+local D={maxSites=12,maxPasses=6}
 ST.Screen=D
 
-function D.New()
-    return {sites={},panel=0,load=0}
+function D.New(seed)
+    return {sites={},panel=0,load=0,seed=seed,history=""}
 end
 
 -- Merge close contacts without moving their original fracture centre. Each
@@ -53,15 +53,24 @@ function D.Impact(s,speed,hit,hardness)
     if level==0 and bleed==0 then return false,false end
     if not site then
         if #s.sites<D.maxSites then
-            site={x=x,y=y,glass=0,lcd=0}
+            site={x=x,y=y,glass=0,lcd=0,index=#s.sites+1,passes=0}
             s.sites[#s.sites+1]=site
         else
             site=nearest
         end
     end
-    local glass=math.min(4,site.glass+level)
+    -- A later strike at A must respect every intervening crack from B.
+    -- Each letter replays one growth pass in order. Never send the polylines.
+    if site.passes>=4 then level=stress>=280 and 1 or 0 end
+    local passes=math.min(level,D.maxPasses-site.passes)
+    if passes>0 then
+        s.seed=s.seed or math.random(1,65535)
+        s.history=s.history..string.rep(string.char(64+site.index),passes)
+        site.passes=site.passes+passes
+    end
+    local glass=math.min(4,site.passes)
     local lcd=math.min(5,site.lcd+bleed)
-    local cracked=glass>site.glass
+    local cracked=passes>0
     local dirty=cracked or lcd>site.lcd or panel~=s.panel
     site.glass,site.lcd,s.panel=glass,lcd,panel
     return dirty,cracked
@@ -73,7 +82,9 @@ function D.Encode(s)
     for _,v in ipairs(s.sites) do
         parts[#parts+1]=string.format("%d,%d,%d,%d",v.x,v.y,v.glass,v.lcd)
     end
-    return table.concat(parts,"|")
+    local raw=table.concat(parts,"|")
+    if s.history=="" then return raw end
+    return raw..":"..s.seed..":"..s.history
 end
 
 function D.Decode(raw)
@@ -83,6 +94,16 @@ function D.Decode(raw)
     for x,y,g,l in raw:gmatch("|(-?%d+),(-?%d+),(%d),(%d)") do
         s.sites[#s.sites+1]={x=tonumber(x),y=tonumber(y),glass=tonumber(g),lcd=tonumber(l)}
         s.glass=math.max(s.glass,tonumber(g))
+    end
+    local seed,order=raw:match(":(%d+):([A-L]+)$")
+    s.seed=tonumber(seed) or 1
+    if order then
+        s.history=order
+    else
+        -- An old snapshot may survive a client Lua refresh.
+        for i,v in ipairs(s.sites) do
+            s.history=s.history..string.rep(string.char(64+i),v.glass)
+        end
     end
     return s
 end

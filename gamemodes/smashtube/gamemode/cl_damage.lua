@@ -16,8 +16,7 @@ local function randomFor(site,pass)
     end
 end
 
--- Cache triangles, not 3D2D calls per crack per frame. Use a separate mesh
--- per contact, so growing a chip leaves every other site untouched.
+-- Upload cached triangles only when the screen snapshot changes.
 local function add(t,x,y,r,g,b,a)
     local n=#t
     t[n+1],t[n+2],t[n+3],t[n+4],t[n+5],t[n+6]=x,y,r,g,b,a
@@ -46,139 +45,111 @@ local function quad(t,x,y,u,v,a,b,c,d,r,g,blue,opacity)
     add(t,c,d,r,g,blue,opacity)
 end
 
--- Dimensions match build.py. The black border is still glass. Leave the
--- button, earpiece and the rounded corners outside the fracture field.
-local function glassAt(x,y)
-    local a,b=abs(x),abs(y)
-    if a>120 or b>260 or max(0,a-89)^2+max(0,b-229)^2>31^2 then return false end
-    if y>212 and x*x+(y-239)^2<23^2 then return false end
-    if y< -225 then
-        if a<23 and abs(y+237)<4 then return false end
-        if (x+41)^2+(y+237)^2<6^2 or x*x+(y+253)^2<5^2 then return false end
-    end
-    return true
+-- Fissures have a dark lip and a reflecting bevel. Batch bevels with similar
+-- slopes together so wrist motion can light them without rebuilding geometry.
+local bands=7
+local glint={}
+for j=1,bands do
+    glint[j]=CreateMaterial("st_six_bevel_"..j,"UnlitGeneric",{
+        ["$basetexture"]="models/debug/debugwhite",["$vertexcolor"]="1",
+        ["$vertexalpha"]="1",["$translucent"]="1",["$nocull"]="1",["$model"]="1"
+    })
+end
+local function newSheet()
+    return {data={},mesh={}}
+end
+local function flush(sheet)
+    if #sheet.data==0 then return end
+    sheet.mesh[#sheet.mesh+1]=bake(sheet.data,0.003)
+    sheet.data={}
+end
+local function buffer(sheet)
+    if #sheet.data>24500*6 then flush(sheet) end
+    return sheet.data
 end
 
-local function glass(site)
-    if site.glass==0 then return end
-    local t={}
-    local cx,cy=clamp(site.x,-119,119),clamp(site.y,-259,259)
-    -- A hit on a cutout propagates from its nearest rim.
-    if not glassAt(cx,cy) then
-        local sign=cy>0 and -1 or 1
-        while not glassAt(cx,cy) do cy=cy+sign end
+local function bevel(t,x,y,u,v,a,b,r,g,blue,opacity)
+    add(t,x,y,r,g,blue,opacity)
+    add(t,u,v,r,g,blue,opacity)
+    add(t,u+a,v+b,r,g,blue,0)
+    add(t,x,y,r,g,blue,opacity)
+    add(t,u+a,v+b,r,g,blue,0)
+    add(t,x+a,y+b,r,g,blue,0)
+end
+
+local function glass(graph,prev)
+    local sheets={newSheet()}
+    for j=1,bands do sheets[j+1]=newSheet() end
+    local function light(angle)
+        return sheets[2+math.floor((angle/math.pi%1)*bands)]
     end
-    -- Fade both lips at sub-pixel widths instead of alternating between
-    -- invisible and a solid white pixel when the hand moves.
-    local function lip(x,y,u,v,a,b,r,g,blue,opacity)
-        add(t,x,y,r,g,blue,opacity)
-        add(t,u,v,r,g,blue,opacity)
-        add(t,u+a,v+b,r,g,blue,0)
-        add(t,x,y,r,g,blue,opacity)
-        add(t,u+a,v+b,r,g,blue,0)
-        add(t,x+a,y+b,r,g,blue,0)
+    -- Completed blocks of bevels are immutable even if a later fracture
+    -- ends on one of them. Transfer ownership and rebuild just the tail.
+    local start=1
+    if prev then
+        start=prev.firstLoose
+        for i,s in ipairs(prev) do
+            for j=1,s.fixed do sheets[i].mesh[j]=s.mesh[j] end
+            for j=#s.mesh,s.fixed+1,-1 do s.mesh[j]:Destroy() end
+            s.mesh={}
+        end
     end
-    local function fissure(x,y,u,v,w,alpha)
+    local function freeze(nextLine)
+        sheets.firstLoose=nextLine
+        for _,s in ipairs(sheets) do flush(s) s.fixed=#s.mesh end
+    end
+    freeze(start)
+    for i=start,#graph.lines do
+        local l=graph.lines[i]
+        local x,y,u,v,w,shine=l[1],l[2],l[3],l[4],l[5],l[6]
         local dx,dy=u-x,v-y
-        local len=math.sqrt(dx*dx+dy*dy)
-        if len<0.08 then return end
-        local a,b=-dy*w/len,dx*w/len
-        -- One edge catches the light while the opposite lip darkens the LCD.
-        lip(x-a*0.28,y-b*0.28,u-a*0.28,v-b*0.28,-a*1.65,-b*1.65,5,10,19,alpha)
-        lip(x-a*0.42,y-b*0.42,u-a*0.42,v-b*0.42,a*1.63,b*1.63,224,240,255,alpha)
-        lip(x-a*0.42,y-b*0.42,u-a*0.42,v-b*0.42,-a*0.84,-b*0.84,193,213,241,alpha*0.65)
+        -- Thin branches need coverage across a pixel even at arm's length.
+        -- Reduce opacity with width to keep their apparent weight.
+        local coverage=max(w,1.10)
+        shine=shine*(w/coverage)^0.83
+        local scale=coverage/math.sqrt(dx*dx+dy*dy)
+        local a,b=-dy*scale,dx*scale
+        local t=buffer(sheets[1])
+        bevel(t,x-a*0.25,y-b*0.25,u-a*0.25,v-b*0.25,-a*1.52,-b*1.52,4,8,15,199*shine)
+        bevel(t,x-a*0.25,y-b*0.25,u-a*0.25,v-b*0.25,a*1.05,b*1.05,9,13,22,157*shine)
+        local f=buffer(light(l[7]))
+        bevel(f,x+a*0.17,y+b*0.17,u+a*0.17,v+b*0.17,a*1.37,b*1.37,231,246,255,252*shine)
+        bevel(f,x+a*0.17,y+b*0.17,u+a*0.17,v+b*0.17,-a*0.78,-b*0.78,179,204,238,211*shine)
+        if i%640==0 then freeze(i+1) end
     end
-    for tier=1,site.glass do
-        local rand=randomFor(site,tier)
-        local function grow(x,y,angle,distance,width,side)
-            local length=distance
-            local curve=(rand()-0.5)*0.072
-            local split=rand()*0.45+0.12
-            local splinter=false
-            while length>0.5 do
-                local step=min(length,side and 2+rand()*5 or 4+rand()*9)
-                local dir=angle+(rand()-0.5)*0.32
-                local dx,dy=cos(dir)*step,sin(dir)*step
-                local u,v=x+dx,y+dy
-                local stop=false
-                if abs(y)>206 or abs(v)>206 or abs(u)>116 then
-                    for k=1,math.ceil(step) do
-                        local q=k/math.ceil(step)
-                        if not glassAt(x+dx*q,y+dy*q) then
-                            stop=true
-                            u,v=x+dx*(k-1)/math.ceil(step),y+dy*(k-1)/math.ceil(step)
-                            break
-                        end
-                    end
-                end
-                local f=length/distance
-                local w=width*(0.59+f*0.39)
-                fissure(x,y,u,v,w,(64+rand()*136)*(0.52+f*0.48))
-                if stop then break end
-                if not side and not splinter and 1-f>=split then
-                    splinter=true
-                    grow(u,v,angle+(rand()<0.5 and -1 or 1)*(0.29+rand()*0.68),
-                        length*(0.14+rand()*0.58),width*0.74,true)
-                end
-                if not side and rand()<0.095 then
-                    grow(u,v,angle+(rand()<0.5 and -1 or 1)*(0.65+rand()*0.69),
-                        8+rand()*22,width*0.68,true)
-                end
-                if not side and rand()<0.19 then
-                    angle=angle+(rand()-0.5)*0.80
-                    curve=curve*-0.7
-                end
-                angle=angle+curve
-                x,y,length=u,v,length-step
-            end
-        end
-        -- Short pulverised chips around the focus, then a small number of
-        -- much longer stress paths. Seed each tier independently.
-        local rays=6+math.floor(rand()*5)
-        local bias=math.atan2(-cy,-cx)
-        for i=1,rays do
-            local angle=bias+tau*((i-1)+(rand()-0.5)*0.75)/rays
-            local dist=11+rand()^2*62
-            if i==1 or (i==2 and tier>1) or rand()<0.14 then
-                dist=(62+tier*57)*(0.57+rand()*0.92)
-            end
-            grow(cx,cy,angle,dist,1.04+rand()*0.53,false)
-        end
-        -- Shallow, chipped fans along the bezel at the point of impact.
-        if abs(cx)>86 or abs(cy)>204 then
-            for i=1,4 do
-                grow(cx,cy,bias+(rand()-0.5)*2.8,14+rand()*tier*14,0.82+rand()*0.58,true)
-            end
-        end
-        for i=1,4+tier do
-            local angle=rand()*tau
-            local radius=3+(7+tier*8)*rand()
-            local x,y=cx+cos(angle)*radius,cy+sin(angle)*radius
-            for j=1,3+math.floor(rand()*5) do
-                angle=angle+0.19+rand()*0.39
-                radius=radius*(0.86+rand()*0.27)
-                local u,v=cx+radius*cos(angle),cy+radius*sin(angle)
-                if glassAt(x,y) and glassAt(u,v) and glassAt((x+u)*0.5,(y+v)*0.5) then
-                    fissure(x,y,u,v,0.56+rand()*0.6,70+rand()*119)
-                end
-                x,y=u,v
-            end
-        end
-        for i=1,28+tier*10 do
-            local a,r=rand()*tau,rand()^2*(8+tier*4)
-            local x,y=cx+r*cos(a),cy+r*sin(a)
-            local length=0.95+rand()*5.6
-            local u,v=x+length*cos(a),y+length*sin(a)
-            local j,k=x-sin(a)*length*0.62,y+cos(a)*length*0.62
-            if glassAt(x,y) and glassAt(u,v) and glassAt(j,k) then
-                local bright=rand()<0.32 and 22 or 222
-                add(t,x,y,bright,bright+5,bright+13,60+rand()*155)
-                add(t,u,v,bright,bright+5,bright+13,42)
-                add(t,j,k,bright,bright+5,bright+13,140)
-            end
-        end
+    ST.Glass.Facets(graph,function(x,y,a,b,c,d,angle,alpha)
+        local t=buffer(light(angle))
+        add(t,x,y,163,189,217,alpha*0.32)
+        add(t,a,b,175,195,222,alpha*0.44)
+        add(t,c,d,175,195,222,alpha*0.44)
+    end)
+    for _,c in ipairs(graph.chips) do
+        local t=buffer(c[9] and light(c[9]) or sheets[1])
+        local a,q=c[8],c[7]
+        if q>100 then a=a*0.60 end
+        add(t,c[1],c[2],q,q+4,q+11,a)
+        add(t,c[3],c[4],q,q+4,q+11,a*0.55)
+        add(t,c[5],c[6],q,q+4,q+11,a*0.89)
     end
-    return bake(t,0.003)
+    for _,s in ipairs(sheets) do flush(s) end
+    return sheets
+end
+
+local function drawGlass(sheets,dir,ang,gain)
+    local x,y=dir:Dot(ang:Forward()),dir:Dot(ang:Right())
+    local t=x*5.3+y*3.7+ang:Up().z*1.1+0.25
+    -- Raised edges reflect ambient light most strongly at a grazing angle.
+    local level=(0.12+gain*0.84)*(0.77+min(0.52,(x*x+y*y)*1.25))
+    for i,s in ipairs(sheets) do
+        if i>1 then
+            local mat=glint[i-1]
+            local tilt=t-(i-1.5)*tau/bands
+            local shine=(0.5+cos(tilt)*0.5)^5
+            mat:SetFloat("$alpha",min(1,level*(0.24+0.81*shine)))
+            render.SetMaterial(mat)
+        end
+        for _,m in ipairs(s.mesh) do m:Draw() end
+    end
 end
 
 local W,H=29.21/0.254,52/0.254
@@ -217,32 +188,47 @@ local function pool(t,x,y,w,h,rand)
     end
 end
 local shades={{78,243,235},{255,130,165},{209,238,255},{55,76,180},{188,88,242},{112,250,151}}
+-- Keep row faults local to the damaged driver. Overlapping failures absorb
+-- light and leave healthy pixels outside the damaged region unchanged.
+local function rows(t,site,stage)
+    local rand=randomFor(site,14)
+    local split=clamp(site.y,-H+16,H-16)
+    local left=site.x<0
+    local x=clamp(site.x,-W+5,W-5)
+    local reach=(left and W-x or W+x)*(0.24+rand()*0.55)
+    local x0,x1=left and -W or x-reach,left and x+reach or W
+    local y0,y1=-H,split
+    if split>0 then y0,y1=split,H end
+    rect(t,x0,y0,x1-x0,y1-y0,3,4,11,stage==4 and 189 or 109)
+    local hue=shades[1+math.floor(rand()*#shades)]
+    for i=1,5+stage do
+        local y=split+(rand()-0.5)*rand()*42
+        local h=0.42+rand()*0.83
+        if i%3==0 then
+            rect(t,x0,y,x1-x0,h,hue[1],hue[2],hue[3],29+rand()*69)
+        else
+            rect(t,x0,y,x1-x0,h,1,1,6,78+rand()*124)
+        end
+    end
+end
 local function columns(t,site,stage)
     local rand=randomFor(site,8)
     local x=clamp(site.x,-W+5,W-5)
     local y=clamp(site.y,-H+9,H-9)
     local dir=x<0 and 1 or -1
-    local width=stage==2 and 12 or stage==3 and 36 or 64
+    local width=(stage==2 and 10 or stage==3 and 28 or 52)*(0.81+rand()*0.38)
     local start=x-dir*7
     local finish=x+dir*width
-    rect(t,min(start,finish),-H,width+7,H*2,3,4,13,stage==2 and 204 or 255)
-    for i=1,stage*5 do
+    rect(t,min(start,finish),-H,width+7,H*2,3,4,10,stage==2 and 195 or 252)
+    for i=1,stage*3 do
         local cell=shades[1+math.floor(rand()*#shades)]
         local col=x+(rand()^2*(width+14)-8)*dir
         local a,b=-H,H
         if i%3==0 then
             if y<0 then a=y else b=y end
         end
-        rect(t,col,a,0.42+rand()*1.35,b-a,cell[1],cell[2],cell[3],94+rand()*154)
-    end
-    if stage>=3 then
-        local split=clamp(y,-H+42,H-42)
-        local a,b=-H,split
-        if y>0 then a,b=split,H end
-        rect(t,-W,a,W*2,b-a,114,169,231,96)
-        for i=1,18 do
-            rect(t,-W,split+(rand()-0.5)*56,W*2,0.6+rand()*2,204,238,255,36+rand()*114)
-        end
+        local intensity=i==1 and 204 or 55+rand()*113
+        rect(t,col,a,0.42+rand()*0.86,b-a,cell[1],cell[2],cell[3],intensity)
     end
 end
 local function panel(s)
@@ -253,9 +239,12 @@ local function panel(s)
         rect(t,-W,-H,2*W,2*H,5,6,10,255)
     else
         if stage==4 then
-            rect(t,-W,-H,2*W,2*H,151,179,213,218)
-            for i=0,100 do
-                rect(t,-W,i*4-H,2*W,1.3,50,29,60,74)
+            -- A faint remnant of the lock screen survives in healthy columns.
+            rect(t,-W,-H,2*W,2*H,1,2,5,157)
+        end
+        if stage>=3 then
+            for _,site in ipairs(s.sites) do
+                if site.lcd>0 then rows(t,site,stage) end
             end
         end
         if stage>=2 then
@@ -280,7 +269,11 @@ end
 
 local function destroy(c)
     if c.panel then c.panel:Destroy() end
-    for _,m in pairs(c.glass) do m:Destroy() end
+    if c.glass then
+        for _,s in ipairs(c.glass) do
+            for _,m in ipairs(s.mesh) do m:Destroy() end
+        end
+    end
 end
 if ST.ClearScreenCache then ST.ClearScreenCache() end
 local cache={}
@@ -294,14 +287,15 @@ local function refresh(p,raw)
     local old=cache[p]
     if old and old.raw==raw then return old end
     local s=D.Decode(raw)
-    local c={raw=raw,state=s,glass={},panel=panel(s)}
-    for i,v in ipairs(s.sites) do
-        local prev=old and old.state.sites[i]
-        if prev and v.x==prev.x and v.y==prev.y and prev.glass==v.glass then
-            c.glass[i]=old.glass[i]
-            old.glass[i]=nil
+    local c={raw=raw,panel=panel(s)}
+    if #s.history>0 then
+        local graph=old and old.graph
+        if graph and graph.history==s.history and ST.Glass.Extends(s,graph) then
+            c.graph,c.glass=graph,old.glass
+            old.glass=nil
         else
-            c.glass[i]=glass(v)
+            c.graph=ST.Glass.Build(s,graph)
+            c.glass=glass(c.graph,graph==c.graph and old.glass or nil)
         end
     end
     if old then destroy(old) end
@@ -322,7 +316,7 @@ local function sheen(dir,ang,gain)
     local tilt=dir:Dot(ang:Forward())
     local pitch=dir:Dot(ang:Right())
     local center=7+12*tilt-13*pitch+ang:Up().z*4
-    local strength=(0.20+0.38*gain)*(1+2.25*(1-dir:Dot(ang:Up())))
+    local strength=(0.10+0.23*gain)*(1+2.6*(1-dir:Dot(ang:Up())))
     mesh.Begin(MATERIAL_TRIANGLE_STRIP,116)
     for i=0,58 do
         local y=13-cover[i][1].y*5
@@ -347,14 +341,9 @@ function ST.DrawScreenDamage(p,model,pos,ang,gain)
     cam.PushModelMatrix(model)
         if c and c.panel then c.panel:Draw() end
         local dir=EyePos()-pos
-        if dir:LengthSqr()<40^2 then
-            dir:Normalize()
-            sheen(dir,ang,gain)
-        end
-        if c then
-            for i=1,#c.state.sites do
-                if c.glass[i] then c.glass[i]:Draw() end
-            end
-        end
+        local near=dir:LengthSqr()<40^2
+        dir:Normalize()
+        if near then sheen(dir,ang,gain) end
+        if c and c.glass then drawGlass(c.glass,dir,ang,gain) end
     cam.PopModelMatrix()
 end

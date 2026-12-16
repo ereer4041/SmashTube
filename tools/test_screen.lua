@@ -1,6 +1,6 @@
 -- Run on the server in a SmashTube session. Only isolated screen states are used.
 local D=SmashTube.Screen
-local s=D.New()
+local s=D.New(42)
 local face=Vector(0,0,0.14)
 assert(D.Encode(s)=="" and D.Decode("").glass==0)
 assert(not D.Impact(s,140,face,1))
@@ -13,12 +13,16 @@ assert(#s.sites==1 and s.sites[1].x==0 and s.sites[1].y==0 and s.sites[1].glass=
 D.Impact(s,218,Vector(-1.32,2.72,0.14),1)
 local corner=s.sites[2]
 assert(corner.x < -88 and corner.y < -228 and (corner.x+88)^2+(corner.y+228)^2<=30^2)
-assert(s.panel==0 and #s.sites==2)
+assert(s.panel==0 and #s.sites==2 and s.history=="AAB")
+D.Impact(s,175,face,1)
+local restored=D.Decode(D.Encode(s))
+assert(restored.history=="AABA" and restored.seed==42)
+assert(D.Encode(restored)==D.Encode(s))
 local rear=D.New()
 changed,cracked=D.Impact(rear,689,Vector(0,0,-0.14),1)
 assert(changed and not cracked and rear.panel==1 and rear.sites[1].lcd==1)
 assert(D.Decode(D.Encode(rear)).glass==0)
-local lcd=D.New()
+local lcd=D.New(65535)
 for i=1,5 do
     D.Impact(lcd,380,face,1)
     assert(lcd.panel==i and #lcd.sites==1)
@@ -33,5 +37,12 @@ local raw=D.Encode(lcd)
 local copy=D.Decode(raw)
 assert(#copy.sites==D.maxSites and #raw<256 and copy.glass==4 and copy.panel==5)
 assert(D.Encode(copy)==raw)
+for _,site in ipairs(lcd.sites) do
+    for i=1,D.maxPasses do
+        D.Impact(lcd,680,Vector(site.x/100,-site.y/100,0.14),1)
+    end
+end
+assert(#lcd.history==D.maxPasses*D.maxSites)
+assert(#D.Encode(lcd)<256)
 assert(D.Encode(D.New())=="")
 print("[SmashTube] Screen tests passed")
