@@ -1,0 +1,37 @@
+-- Run on the server in a SmashTube session. Only isolated screen states are used.
+local D=SmashTube.Screen
+local s=D.New()
+local face=Vector(0,0,0.14)
+assert(D.Encode(s)=="" and D.Decode("").glass==0)
+assert(not D.Impact(s,140,face,1))
+assert(not D.Impact(s,240,face,0.5))
+assert(D.Encode(s)=="" and s.load==0)
+local changed,cracked=D.Impact(s,205,face,1)
+assert(changed and cracked and s.panel==0 and s.sites[1].glass==1)
+D.Impact(s,135,Vector(0.10,0.06,0.14),1)
+assert(#s.sites==1 and s.sites[1].x==0 and s.sites[1].y==0 and s.sites[1].glass==2)
+D.Impact(s,218,Vector(-1.32,2.72,0.14),1)
+local corner=s.sites[2]
+assert(corner.x < -88 and corner.y < -228 and (corner.x+88)^2+(corner.y+228)^2<=30^2)
+assert(s.panel==0 and #s.sites==2)
+local rear=D.New()
+changed,cracked=D.Impact(rear,689,Vector(0,0,-0.14),1)
+assert(changed and not cracked and rear.panel==1 and rear.sites[1].lcd==1)
+assert(D.Decode(D.Encode(rear)).glass==0)
+local lcd=D.New()
+for i=1,5 do
+    D.Impact(lcd,380,face,1)
+    assert(lcd.panel==i and #lcd.sites==1)
+    assert(D.Encode(D.Decode(D.Encode(lcd)))==D.Encode(lcd))
+end
+for x=-1,1,0.5 do
+    for y=-2,2,0.5 do
+        D.Impact(lcd,650,Vector(x,y,0.14),1)
+    end
+end
+local raw=D.Encode(lcd)
+local copy=D.Decode(raw)
+assert(#copy.sites==D.maxSites and #raw<256 and copy.glass==4 and copy.panel==5)
+assert(D.Encode(copy)==raw)
+assert(D.Encode(D.New())=="")
+print("[SmashTube] Screen tests passed")

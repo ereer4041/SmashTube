@@ -10,6 +10,27 @@ surface.CreateFont("ST.Name", {font="Segoe UI", weight=800, size=21, extended=tr
 surface.CreateFont("ST.Key", {font="Segoe UI", weight=600, size=16, extended=true})
 local ink, lime, muted = Color(14,19,25,224), Color(196,252,92), Color(188,199,210)
 
+surface.CreateFont("ST.DeviceName",{font="Segoe UI",size=20,weight=650,extended=true})
+surface.CreateFont("ST.Label",{font="Segoe UI",size=16,weight=500,extended=true})
+surface.CreateFont("ST.Cap",{font="Segoe UI",size=14,weight=700,extended=true})
+local lastRaw,screenState
+local cover={"Целое","Трещины","Сколы","Паутина","Разбито"}
+local panel={"В норме","Пятна","Полосы","Искажения","Сбой","Погасла"}
+local warn,red=Color(255,195,102),Color(255,125,108)
+local paper,soft=Color(239,244,251),Color(157,171,187)
+local card,keyBG,rule=Color(13,18,24,240),Color(60,70,81,224),Color(255,255,255,32)
+local function stateLabel(x,y,label,value,stage)
+    local tint=stage==0 and lime or stage<3 and warn or red
+    draw.RoundedBox(3,x,y-3,6,6,tint)
+    draw.SimpleText(label,"ST.Label",x+12,y,soft,0,1)
+    draw.SimpleText(value,"ST.Label",x+82,y,tint,0,1)
+end
+local function binding(x,y,key,label,active)
+    local width=#key>2 and 42 or 24
+    draw.RoundedBox(4,x,y-10,width,21,active and lime or keyBG)
+    draw.SimpleText(key,"ST.Cap",x+width/2,y,active and ink or paper,1,1)
+    draw.SimpleText(label,"ST.Label",x+width+7,y,active and lime or paper,0,1)
+end
 local checkAt, inRange = 0, false
 local fire = Color(255,154,88)
 local function text(str,x,y,col)
@@ -58,7 +79,6 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     local now=CurTime()
     local hits=p:GetNW2Int("st.hits")
     local streak=p:GetNW2Int("st.streak")
-    local cracks=p:GetNW2Int("st.cracks")
     local x,y=ScrW()/2,ScrH()/2
     local drawBack=p:GetNW2Float("st.drawback")
     local canKick=away and ST.CanKick(p,device)
@@ -130,53 +150,60 @@ hook.Add("HUDPaint", "ST.GripHints", function()
         draw.RoundedBox(6,x-104,24,208,34,ink)
         text(direction.."    "..string.format("%.1f",math.abs(vz)*0.0254).." м/с",x,41,lime)
     end
+    local raw=p:GetNW2String("st.damage")
+    if lastRaw~=raw then
+        lastRaw=raw
+        screenState=ST.Screen.Decode(raw)
+    end
+    local s=screenState
     local edit=ST.Editing()
-    local l,t=24,ScrH()-154
-    draw.RoundedBox(8,l,t,370,130,ink)
-    draw.SimpleText("SmashTube","ST.Name",l+15,t+9,color_white)
-    draw.SimpleText("ST    /    "..ST.Version,"ST.Key",l+345,t+13,muted,TEXT_ALIGN_RIGHT)
-    local title,tip
-    if ST.InspectBack() then
-        title,tip="iPhone 6s   ·   Серый космос","ПКМ   Повернуть    ·    Отпусти B для возврата"
-    elseif edit and not ST.Classic() then
-        if input.IsMouseDown(MOUSE_RIGHT) then
-            title,tip="ПКМ   Поворот кисти","Отпусти, чтобы выровнять телефон"
-        elseif ST.Preview then
-            title,tip="Отпусти ЛКМ для броска","Кольцо показывает первое касание"
-        elseif ST.Offset.y>=0.45 then
-            title,tip="Рука поднята","Взмахни вниз и отпусти ЛКМ для броска вперёд"
-        else
-            title,tip="ЛКМ   Веди рукой","Взмахни и отпусти ЛКМ, пока виден пунктир"
-        end
-    elseif edit then
-        title,tip="Мышь   Переместить    ·    ПКМ   Повернуть","Колесо   Ближе / дальше"
-    elseif away then
-        title,tip="E   Поймать в воздухе или поднять",hits>0 and "Пик удара   "..math.Round(p:GetNW2Int("st.peak")*0.0254,1).." м/с     ·     R   Новый" or "R   Заменить телефон"
-    elseif not ST.Classic() then
-        title,tip="ЛКМ   Взмах    ·    ПКМ   Поворот    ·    B   Корпус","СКМ   Подкинуть   ·   G   Уронить   ·   R   Новый"
-    else
-        title,tip="ЛКМ   Удержи и брось    ·    ПКМ   Подкинуть","G   Уронить     ·     Alt   Осмотр     ·     R   Новый"
-    end
-    draw.SimpleText(title,"ST.Key",l+15,t+38,lime)
-    draw.SimpleText(tip,"ST.Key",l+15,t+60,color_white)
-    local action,tint
-    if ST.InspectBack() then
-        action,tint="4,7″     ·     143 г     ·     7,1 мм",lime
-    elseif away then
-        action=canKick and "X   Замахнись и пни" or "Для пинка подойди к телефону на земле"
-        tint=canKick and lime or muted
+    local front,back=ST.InspectFront(),ST.InspectBack()
+    local classic=ST.Classic()
+    local l=math.min(24,math.floor(ScrW()*0.03))
+    local width=360
+    local short=away or edit or front or back or charge>0
+    local height=short and 109 or 134
+    local t=ScrH()-l-height
+    draw.RoundedBox(10,l,t,width,height,card)
+    l=l+16
+    draw.SimpleText("iPhone 6s","ST.DeviceName",l,t+21,paper,0,1)
+    local label="Серый космос"
+    if away then
+        label=hits>0 and "Пик   "..math.Round(p:GetNW2Int("st.peak")*0.0254,1).." м/с" or "В воздухе"
+        if p:GetNW2Bool("st.landed") and hits==0 then label="На земле" end
+    elseif front or back then
+        label=(back and "Корпус" or "Экран").."   /   "..math.Round(ST.Rotation.x*44).."°"
+    elseif edit then label="Взмах"
+    elseif streak>0 then label="Ловля   "..streak.."   /   Рекорд   "..p:GetNW2Int("st.best") end
+    draw.SimpleText(label,"ST.Label",l+328,t+21,muted,2,1)
+    stateLabel(l,t+47,"Стекло",cover[s.glass+1],s.glass)
+    stateLabel(l+160,t+47,"Матрица",panel[s.panel+1],s.panel)
+    surface.SetDrawColor(rule)
+    surface.DrawRect(l,t+64,328,1)
+    local y0=t+86
+    if away then
+        binding(l,y0,"E",p:GetNW2Bool("st.landed") and "Поднять" or "Поймать",IsValid(device) and ST.CanReach(p,device))
+        binding(l+119,y0,"X","Пнуть",canKick)
+        binding(l+221,y0,"R","Новый")
+    elseif back or front then
+        binding(l,y0,"ПКМ","Повернуть",front)
+        binding(l+165,y0,"B",back and "Отпусти для возврата" or "Задняя панель",back)
     elseif charge>0 then
-        action,tint="Кольцо   Примерное место удара",lime
-    elseif edit and not ST.Classic() then
-        action,tint="Вверх   Подброс    ·    ПКМ   Отменить бросок",muted
+        binding(l,y0,"ЛКМ","Отпусти для броска",true)
+        binding(l+221,y0,"ПКМ","Отмена")
+    elseif edit and classic then
+        binding(l,y0,"ПКМ","Повернуть")
+        binding(l+165,y0,"G","Бросить")
     elseif edit then
-        action,tint="Резко сдвинь кисть и нажми G для броска",lime
+        local caption=ST.Preview and "Отпусти для броска" or ST.Offset.y>=0.45 and "Взмахни вниз" or "Веди рукой"
+        binding(l,y0,"ЛКМ",caption,true)
+        binding(l+221,y0,"ПКМ","Отмена")
     else
-        action=inRange and "X   Ударить о поверхность" or "X   Удар вблизи стены или стола"
-        tint=inRange and lime or muted
+        binding(l,y0,"ЛКМ",classic and "Бросок" or "Взмах")
+        binding(l+119,y0,"ПКМ",classic and "Подброс" or "Осмотр")
+        binding(l+240,y0,"X","Удар",inRange)
+        binding(l,y0+27,classic and "Alt" or "СКМ",classic and "Хват" or "Подброс")
+        binding(l+119,y0+27,"G","Уронить")
+        binding(l+240,y0+27,"R","Новый")
     end
-    draw.SimpleText(action,"ST.Key",l+15,t+81,tint)
-    local status=p:GetNW2Bool("st.lcd") and "Матрица повреждена" or cracks>0 and "Стекло разбито" or "Экран цел"
-    draw.SimpleText(status,"ST.Key",l+15,t+104,cracks>0 and fire or muted)
-    draw.SimpleText("Ловля   "..streak.."   /   Рекорд   "..p:GetNW2Int("st.best"),"ST.Key",l+345,t+104,muted,TEXT_ALIGN_RIGHT)
 end)

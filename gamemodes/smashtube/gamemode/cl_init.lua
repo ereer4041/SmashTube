@@ -1,5 +1,6 @@
 include("shared.lua")
 include("cl_input.lua")
 include("cl_pose.lua")
+include("cl_damage.lua")
 include("cl_phone.lua")
 include("cl_hud.lua")

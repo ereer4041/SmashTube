@@ -27,11 +27,11 @@ end
 
 local function fresh(p)
     removePhone(p)
-    p:SetNW2Int("st.cracks",0)
+    p.STScreen=ST.Screen.New()
+    p:SetNW2String("st.damage","")
     p:SetNW2Int("st.hits",0)
     p:SetNW2Int("st.streak",0)
     p:SetNW2Int("st.peak",0)
-    p:SetNW2Bool("st.lcd",false)
     p:SetNW2Float("st.impact",0)
     p:SetNW2Float("st.caught",0)
     p:SetNW2Float("st.miss",0)
@@ -55,24 +55,23 @@ local function hardness(mat)
     return 1
 end
 
+function ST.ScreenImpact(p,speed,hit,factor)
+    p.STScreen=p.STScreen or ST.Screen.New()
+    local dirty,cracked=ST.Screen.Impact(p.STScreen,speed,hit,factor)
+    if dirty then p:SetNW2String("st.damage",ST.Screen.Encode(p.STScreen)) end
+    return cracked
+end
+
 local function registerHit(p,emitter,speed,hit,factor)
     p:SetNW2Int("st.hits",p:GetNW2Int("st.hits")+1)
     p:SetNW2Int("st.peak",math.max(p:GetNW2Int("st.peak"),math.Round(speed)))
     p:SetNW2Float("st.impact",CurTime())
 
-    local edge=math.max(math.abs(hit.x)/ST.Device.half.x,math.abs(hit.y)/ST.Device.half.y)
-    local stress=speed * (hit.z >= 0 and 1 or 0.79) * (edge>0.85 and 1.15 or 1) * factor
-    local count=p:GetNW2Int("st.cracks")
-    if stress>155 and count<6 then
-        local x=math.Clamp(hit.x*100,-114,114)
-        local y=math.Clamp(-hit.y*100,-240,240)
-        p:SetNW2Vector("st.hit"..(count+1),Vector(x,y,math.min(stress,900)))
-        p:SetNW2Int("st.cracks",count+1)
+    if ST.ScreenImpact(p,speed,hit,factor) then
         emitter:EmitSound("physics/glass/glass_impact_bullet"..math.random(1,4)..".wav",72,math.random(104,123),0.7)
     else
         emitter:EmitSound("physics/plastic/plastic_box_impact_soft1.wav",65,122,0.6)
     end
-    if stress>540 or (count>=3 and stress>225) then p:SetNW2Bool("st.lcd",true) end
 end
 
 function ST.Contact(phone,data)

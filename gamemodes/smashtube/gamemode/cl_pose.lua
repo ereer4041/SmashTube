@@ -20,7 +20,7 @@ local function grip(ent, pos, a, shoulder, side, open)
         ent:SetBoneMatrix(id,m)
     end
 
-    local wrist = point(2.73,-3.42,1.56)
+    local wrist = point(3.26,-3.68,1.54)
     local axis = (wrist - shoulder):GetNormalized()
     local pole = side * 0.72 - up
     local bend = pole - axis * pole:Dot(axis)
@@ -30,7 +30,8 @@ local function grip(ent, pos, a, shoulder, side, open)
     local elbow = (shoulder + wrist)*0.5 + bend * math.sqrt(math.max(0,11.65^2 - scale^2*0.25))
     local twist = (elbow - shoulder):GetNormalized():Cross(-bend)
     local fore = (wrist - elbow):GetNormalized()
-    local foreUp = fore:Cross(-bend)
+    local palm = point(2.12,-1.53,-2.13)
+    local foreUp = top:Cross(palm-wrist):GetNormalized()
     bone("UpperArm",shoulder,elbow,twist)
     bone("Shoulder",LerpVector(0.13,shoulder,elbow),elbow,twist)
     bone("Bicep",LerpVector(0.47,shoulder,elbow),elbow,twist)
@@ -38,16 +39,25 @@ local function grip(ent, pos, a, shoulder, side, open)
     bone("Forearm",elbow,wrist,foreUp)
     bone("Ulna",(wrist+elbow)*0.5,wrist,foreUp)
     bone("Wrist",wrist,wrist+fore,foreUp)
-    bone("Hand",wrist,point(1.53,-1.54,-1.86),-top)
+    bone("Hand",wrist,palm,-top)
 
-    -- The four fingers wrap around the far edge. The thumb rests along the bezel.
+    -- Three fingers wrap around the far edge. The thumb rests along the bezel.
     for i=1,4 do
         local name = "Finger" .. i
-        local y = 0.74 - i*0.76
-        local root = point(1.02,y,-0.88)
-        local mid = point(-0.57,y+0.12,-0.67)
-        local tip = point(-1.74,y+0.17,-0.43)
-        local nail = point(-1.69,y+0.22,0.42)
+        local y = 0.90 - i*0.83
+        local curl = i==2 and 0.04 or i==3 and 0.13 or 0
+        local spread = (2.5-i)*0.06
+        local root = point(1.29,y,-0.73)
+        local mid = point(-0.51,y+spread*0.55,-0.64)
+        local tip = point(-1.83,y+spread,-0.35)
+        local nail = point(-1.65+curl,y+spread+0.06,0.48)
+        if i==4 then
+            -- Support the bottom of the phone on the little finger.
+            root=point(1.98,-3.31,-0.23)
+            mid=point(0.92,-3.45,-0.26)
+            tip=point(0.12,-3.49,-0.14)
+            nail=point(-0.69,-3.37,0.14)
+        end
         if open and open>0 then
             local spread = (2.5-i)*0.18
             local dir = (-right*0.68 - front + top*spread):GetNormalized()
@@ -55,18 +65,18 @@ local function grip(ent, pos, a, shoulder, side, open)
             tip = LerpVector(open,tip,root+dir*2.58)
             nail = LerpVector(open,nail,root+dir*3.35)
         end
-        bone(name,root,mid,-top)
-        bone(name.."1",mid,tip,-top)
-        bone(name.."2",tip,nail,-top)
+        bone(name,root,mid,i==4 and -front or -top)
+        bone(name.."1",mid,tip,i==4 and -front or -top)
+        bone(name.."2",tip,nail,i==4 and -front or -top+right*0.28)
     end
-    local t0,t1,t2 = point(2.36,-2.43,1.35),point(2.12,-1.23,0.82),point(1.74,-0.11,0.58)
+    local t0,t1,t2 = point(2.84,-2.60,1.07),point(2.49,-1.54,0.70),point(2.01,-0.56,0.53)
     if open and open>0 then
         t1 = t1 + right*(open*0.58)
         t2 = t2 + right*(open*1.31)
     end
     bone("Finger0",t0,t1,-right)
     bone("Finger01",t1,t2,-right)
-    bone("Finger02",t2,point(1.26+2*(open or 0),0.67,0.45),-right)
+    bone("Finger02",t2,point(1.52+2*(open or 0),0.33,0.45),-right)
 end
 
 local function solve(ply, eye, view, first)
@@ -89,24 +99,31 @@ local function solve(ply, eye, view, first)
         v.sway.x = math.Clamp(v.sway.x + math.AngleDifference(view.y, v.last.y)*0.11,-2.4,2.4)
         v.sway.y = math.Clamp(v.sway.y + math.AngleDifference(view.p, v.last.p)*0.1,-2,2)
         v.last = Angle(view)
-        v.bob = speed * 0.38
+        -- Focus on the glass without changing mouse sensitivity or launch speed.
+        local look=first and (ST.InspectFront() or ST.InspectBack())
+        local strength=look and 1 or 0
+        v.focus=Lerp(1-math.exp(-dt*13),v.focus or 0,strength)
+        v.bob = speed * 0.32
     end
     local d,r = v.offset, v.rotation
     local f,b,u = view:Forward(), view:Right(), view:Up()
-    local x = 5.2 + d.x*8.6 + v.sway.x + math.sin(v.step)*v.bob
-    local y = -3.2 + d.y*6.6 + v.sway.y + math.cos(v.step*2)*v.bob + math.sin(CurTime()*2)*0.09
     local charge=ply:GetNW2Float("st.charge")
     local windup=charge>0 and ST.ThrowPower(CurTime()-charge) or 0
-    x=x+windup*2.6
-    y=y+windup*2
     local dragging=ply:GetNW2Bool("st.dragging")
     if first then dragging=ST.Dragging() end
     local extension=dragging and ST.Extension(d) or 0
-    local target = ST.GripTarget(eye,view,d,dragging) - f*(windup*3.1)
-        + b*(x-5.2-d.x*8.6) + u*(y+3.2-d.y*6.6)
-    if first and ST.InspectBack() then
-        target=eye+f*(12.6+d.z*1.6)+b*2-u*0.65
-    end
+    local focus=v.focus or 0
+    local rest=1-math.max(windup,math.min(1,d:Length2D()*1.8))
+    local breath=CurTime()*1.85
+    local steady=1-focus*0.78
+    local x=(v.sway.x+math.sin(v.step)*v.bob+math.sin(breath*0.56)*0.06)*steady
+    local y=(v.sway.y+math.cos(v.step*2)*v.bob+math.sin(breath)*0.10)*steady
+    -- Ease from a relaxed grip to the shared launch point during the stroke.
+    local target=ST.GripTarget(eye,view,d,dragging)-f*(windup*3.1)
+        + b*(x+windup*2.6)+u*(y+windup*2)
+        + (u*0.85-b*1.45-f*(3.25+d.z*0.82))*rest
+    local close=eye+f*(9.3+d.z*1.35+0.80*r:LengthSqr())+b*(0.62+x)+u*(y-0.18)
+    target=LerpVector(focus,target,close)
     -- Pull the device down as well as back, so it doesn't cover the view near a wall.
     local trace = {start=eye, endpos=target, mins=-hull, maxs=hull, filter=ply, mask=MASK_SOLID}
     local tr = util.TraceHull(trace)
@@ -114,7 +131,10 @@ local function solve(ply, eye, view, first)
         trace.endpos = tr.HitPos - u * ((1-tr.Fraction)*10)
         tr = util.TraceHull(trace)
     end
-    local rot = Angle(view.p + 10 + r.x*44, view.y + 13 + r.y*60, view.r - 5 + v.sway.x*1.6)
+    local lean=rest*(1-focus)
+    local rot = Angle(view.p + 10*(1-focus) + r.x*44 + math.sin(breath)*0.42*lean,
+        view.y + 13 - rest*22 + focus*6 + r.y*60,
+        view.r - 5*(1-focus) + v.sway.x*1.3*steady + math.sin(breath*0.67)*0.56*lean)
     local face = rot:Right():AngleEx(-rot:Forward())
     local pos=tr.HitPos
     local now=CurTime()
@@ -188,6 +208,10 @@ function ST.InspectBack()
         and not input.IsMouseDown(MOUSE_LEFT) and not input.IsKeyDown(KEY_X)
         and not p:IsTyping() and not gui.IsGameUIVisible() and not vgui.CursorVisible()
 end
+function ST.InspectFront()
+    return ST.Editing() and not ST.Classic() and input.IsMouseDown(MOUSE_RIGHT)
+        and not input.IsMouseDown(MOUSE_LEFT) and not input.IsKeyDown(KEY_X)
+end
 local function releasePose(ply,eye,view)
     if not hand.time then return end
     local t = CurTime()-hand.time
@@ -239,10 +263,11 @@ hook.Add("PostDrawOpaqueRenderables","ST.FirstPerson",function(depth, sky, sky3d
         -- The client model can still render its bind pose on its creation frame.
         if not arms.STReady or arms.STCreated==FrameNumber() then return end
         local light = render.GetLightColor(pos)
-        local intensity = math.Clamp((light.x + light.y + light.z)*0.4,0.18,0.72)
+        local intensity = math.Clamp((light.x + light.y + light.z)*0.4,0.20,0.78)
         render.SuppressEngineLighting(true)
-        render.ResetModelLighting(intensity,intensity,intensity)
-        render.SetModelLighting(4,intensity*1.6,intensity*1.6,intensity*1.6)
+        render.ResetModelLighting(intensity*0.66,intensity*0.64,intensity*0.66)
+        render.SetModelLighting(4,intensity*1.85,intensity*1.85,intensity*1.9)
+        render.SetModelLighting(1,intensity*1.1,intensity*1.1,intensity*1.16)
         arms:DrawModel()
         render.SuppressEngineLighting(false)
         render.ResetModelLighting(1,1,1)
