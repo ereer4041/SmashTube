@@ -181,9 +181,16 @@ hook.Add("CalcView","ST.HeadMotion",function(p,origin,a,fov)
     if ST.Active(p) and GetViewEntity()==p and not p:ShouldDrawLocalPlayer() then
         if p:GetNW2Bool("st.placed") then
             local device=p:GetNW2Entity("st.device")
+            local base=fov
             if IsValid(device) then
                 local dist=math.max(5,origin:Distance(device:GetPos()))
                 fov,ST.HammerSensitivity=ST.HammerFOV(fov,dist,ST.HammerFocus,ST.HammerZoom)
+            end
+            -- Source subtracts the world zoom from the weapon FOV too.
+            -- Compensate on this weapon only, keeping the hammer in frame.
+            local wep=p:GetActiveWeapon()
+            if IsValid(wep) and wep:GetClass()==ST.HammerClass then
+                wep.ViewModelFOV=wep.HammerFOV+base-fov
             end
             ST.HammerViewFOV=fov
             return {origin=origin,angles=a,fov=fov}

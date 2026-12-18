@@ -1,0 +1,5 @@
+"VertexLitGeneric"
+{
+    "$basetexture" "models/smashtube/hammer"
+    "$halflambert" "1"
+}

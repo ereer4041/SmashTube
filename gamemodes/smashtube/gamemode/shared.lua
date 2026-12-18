@@ -5,7 +5,7 @@ GM.Author = "SmashTube"
 GM.Website = "https://github.com/ereer4041/SmashTube"
 
 SmashTube = SmashTube or {}
-SmashTube.Version = "0.0.3-dev.7"
+SmashTube.Version = "0.0.3-dev.8"
 
 function SmashTube.CanReach(ply, phone)
     local eye = ply:EyePos()
@@ -16,6 +16,7 @@ function SmashTube.CanReach(ply, phone)
 end
 
 local ST = SmashTube
+ST.HammerClass="weapon_st_hammer"
 -- 1 Source unit = 25.4 mm. Keep the body, damage and contact tests in sync.
 ST.Device={name="iPhone 6s",finish="Space Gray",mass=0.143,
     half=Vector(33.55,69.15,3.55)/25.4, hull=Vector(3.1,3.1,3.1)}
@@ -204,6 +205,7 @@ if SERVER then
             p:SetNW2Entity("st.device",NULL)
             p.STHammer=nil
             p:SetNW2Float("st.hammerStart",0)
+            if self.Placed and p:IsPlayer() then p:StripWeapon(ST.HammerClass) end
         end
     end
 else

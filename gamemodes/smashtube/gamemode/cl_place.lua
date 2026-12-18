@@ -1,4 +1,7 @@
 local ST=SmashTube
+hook.Add("HUDWeaponPickedUp","ST.HammerPickup",function(wep)
+    if IsValid(wep) and wep:GetClass()==ST.HammerClass then return true end
+end)
 ST.Placing=false
 ST.HammerZoom=0
 ST.HammerFocus=0
@@ -59,23 +62,11 @@ function ST.HammerCharge(p)
     return start>0 and math.Clamp((CurTime()-start)/ST.Windup,0,1) or 0
 end
 local tint=Color(196,252,92,235)
-hook.Add("PostDrawTranslucentRenderables","ST.HammerView",function(depth,sky,sky3d)
+hook.Add("PostDrawTranslucentRenderables","ST.PlacePreview",function(depth,sky,sky3d)
     if depth or sky or sky3d then return end
     local p=LocalPlayer()
     if not ST.Active(p) or GetViewEntity()~=p or p:ShouldDrawLocalPlayer() then return end
     if ST.Placing and ST.PlacePos then
         render.DrawWireframeBox(ST.PlacePos,ST.PlaceAng,-ST.Device.half,ST.Device.half,tint,false)
-        return
     end
-    local device=p:GetNW2Entity("st.device")
-    if not p:GetNW2Bool("st.placed") or not IsValid(device) then return end
-    local start=p:GetNW2Float("st.hammerSwing")
-    local t=start>0 and CurTime()-start or nil
-    if t and (t<0 or t>ST.SwingTime+ST.Recovery) then t=nil end
-    local aim=ST.HammerAim(p,device)
-    if t then
-        local target=p:GetNW2Vector("st.hammerTarget")
-        aim=target.z>0 and device:LocalToWorld(target) or nil
-    end
-    ST.DrawHammer(p,device,aim,ST.HammerCharge(p),t,p:GetNW2Float("st.hammerPower"))
 end)

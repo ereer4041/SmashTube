@@ -21,6 +21,7 @@ end
 
 local function removePhone(p)
     cancelAction(p)
+    if p:IsPlayer() and p:HasWeapon(ST.HammerClass) then p:StripWeapon(ST.HammerClass) end
     if IsValid(p.STPhone) then p.STPhone:Remove() end
     p.STPhone = nil
     p:SetNW2Bool("st.away",false)
@@ -134,6 +135,10 @@ function ST.PlacePhone(p)
     p:SetNW2Float("st.caught",0)
     p:SetNW2Float("st.miss",0)
     p:SetNW2Float("st.hammerSwing",0)
+    if p:IsPlayer() then
+        if not p:HasWeapon(ST.HammerClass) then p:Give(ST.HammerClass,true) end
+        p:SelectWeapon(ST.HammerClass)
+    end
     phone:EmitSound("physics/plastic/plastic_box_impact_soft1.wav",54,119,0.42)
     return phone
 end
