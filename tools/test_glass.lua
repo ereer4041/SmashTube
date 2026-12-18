@@ -1,5 +1,19 @@
 -- Run on a client in SmashTube. No player or renderer state is changed.
 local D,G=SmashTube.Screen,SmashTube.Glass
+-- No detached piece may span the bezel openings or escape a rounded corner.
+for _,site in ipairs({{0,239},{-41,-237},{0,-253},{0,-237},{106,251},{-118,0},{0,0}}) do
+    local cells=D.Fragments(487,{x=site[1],y=site[2]})
+    assert(#cells==9)
+    for _,poly in ipairs(cells) do
+        local a=poly[#poly]
+        for _,b in ipairs(poly) do
+            for k=1,8 do
+                assert(G.Inside(a[1]+(b[1]-a[1])*k/8,a[2]+(b[2]-a[2])*k/8))
+            end
+            a=b
+        end
+    end
+end
 local s=D.New(5708)
 local g
 for _,h in ipairs({{215,-1.32,2.71},{380,-1.31,2.72},{421,-0.94,-0.53},

@@ -54,7 +54,7 @@ function D.Impact(s,speed,hit,hardness)
     if level==0 and bleed==0 then return false,false end
     if not site then
         if #s.sites<D.maxSites then
-            site={x=x,y=y,glass=0,lcd=0,index=#s.sites+1,passes=0}
+            site={x=x,y=y,glass=0,lcd=0,index=#s.sites+1,passes=0,lost=0}
             s.sites[#s.sites+1]=site
         else
             site=nearest
@@ -75,20 +75,30 @@ function D.Impact(s,speed,hit,hardness)
     local cracked=passes>0
     local dirty=cracked or lcd>site.lcd or panel~=s.panel
     site.glass,site.lcd,s.panel=glass,lcd,panel
-    return dirty,cracked,site.passes
+    -- The adhesive holds most pieces. A crushed free edge lets go sooner
+    -- than the middle, and a light tap can grow a seam without ejecting glass.
+    local piece
+    site.lost=site.lost or 0
+    if cracked and old>=3 and stress>=335 and not back and dist<27^2 and site.lost<9 then
+        local n=site.lost
+        local threshold=(edge and 5 or 9)+2*n+math.floor(n*n*0.16)
+        if site.passes>=threshold then piece=D.Detach(s,site) end
+    end
+    return dirty,cracked,site.passes,piece
 end
 
 function D.Encode(s)
     if #s.sites==0 then return "" end
-    -- One site = 8 bits of X, 10 bits of Y and 5 bits of component state.
+    -- The history already contains the glass level. Store the number of
+    -- detached cells instead, alongside the 6 possible LCD states.
     -- Base64 keeps the NW2 string printable. At most 233 bytes including
     -- the original sequence of A-X growth steps and the decimal seed.
     local parts={}
     for i,v in ipairs(s.sites) do
         local y=v.y+259
-        parts[i]=string.char(v.x+119,y%256,math.floor(y/256)+4*(v.glass+5*v.lcd))
+        parts[i]=string.char(v.x+119,y%256,math.floor(y/256)+4*(v.lcd+6*(v.lost or 0)))
     end
-    return s.panel.."!"..util.Base64Encode(table.concat(parts),true)
+    return s.panel.."+"..util.Base64Encode(table.concat(parts),true)
         ..":"..(s.seed or 0)..":"..s.history
 end
 
@@ -96,8 +106,9 @@ function D.Decode(raw)
     local s=D.New()
     s.panel=tonumber(raw:sub(1,1)) or 0
     s.glass=0
-    if raw:sub(2,2)=="!" then
-        local data,seed,order=raw:match("^%d!([^:]+):(%d+):([A-X]*)$")
+    local marker=raw:sub(2,2)
+    if marker=="+" or marker=="!" then
+        local data,seed,order=raw:match("^%d[+!]([^:]+):(%d+):([A-X]*)$")
         if not data then return s end
         local bytes=util.Base64Decode(data)
         if not bytes or #bytes%3~=0 then return s end
@@ -105,10 +116,20 @@ function D.Decode(raw)
         for i=1,#bytes,3 do
             local x,y,z=bytes:byte(i,i+2)
             local state=math.floor(z/4)
-            local glass=state%5
-            s.sites[#s.sites+1]={x=x-119,y=y+256*(z%4)-259,
-                glass=glass,lcd=math.floor(state/5)}
-            s.glass=math.max(s.glass,glass)
+            local legacy=marker=="!"
+            local site={x=x-119,y=y+256*(z%4)-259,index=#s.sites+1,passes=0,
+                glass=legacy and state%5 or 0,lcd=legacy and math.floor(state/5) or state%6,
+                lost=legacy and 0 or math.min(9,math.floor(state/6))}
+            s.sites[site.index]=site
+            s.glass=math.max(s.glass,site.glass)
+        end
+        for i=1,#order do
+            local site=s.sites[order:byte(i)-64]
+            if site then
+                site.passes=site.passes+1
+                site.glass=math.min(4,site.passes)
+                s.glass=math.max(s.glass,site.glass)
+            end
         end
         return s
     end

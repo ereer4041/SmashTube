@@ -57,6 +57,7 @@ assert(D.Encode(decoded)==full and decoded.history==lcd.history)
 for i,v in ipairs(lcd.sites) do
     local site=decoded.sites[i]
     assert(site.x==v.x and site.y==v.y and site.glass==v.glass and site.lcd==v.lcd)
+    assert(site.lost==v.lost and site.passes==v.passes)
 end
 local hits=D.New(175)
 for i=1,40 do
@@ -71,6 +72,38 @@ for i=1,D.maxPasses do
     assert(crack)
 end
 assert(#light.history==D.maxPasses)
+assert(light.sites[1].lost==0)
+local rim=D.New(487)
+local center=D.New(487)
+local edge=Vector(-1.32,2.7,0.14)
+local seen={}
+for i=1,40 do
+    local _,_,_,poly=D.Impact(rim,680,edge,1)
+    D.Impact(center,680,face,1)
+    if i==1 then assert(not poly) end
+    if i==2 then assert(poly and center.sites[1].lost==0) end
+    if poly then
+        assert(not seen[poly.key])
+        seen[poly.key]=true
+        local flying=D.FragmentByKey(rim.seed,poly.key)
+        assert(#flying==#poly)
+        for j,p in ipairs(poly) do assert(p[1]==flying[j][1] and p[2]==flying[j][2]) end
+    end
+    local copy=D.Decode(D.Encode(rim))
+    assert(copy.sites[1].lost==rim.sites[1].lost)
+end
+assert(rim.sites[1].lost==9 and center.sites[1].lost==9)
+-- The server adapter must forward the detached cell along with the hit.
+if SmashTube.ScreenImpact then
+    local owner={STScreen=D.New(487)}
+    function owner:SetNW2String(_,raw) self.raw=raw end
+    SmashTube.ScreenImpact(owner,680,edge,1)
+    local cracked,passes,poly=SmashTube.ScreenImpact(owner,680,edge,1)
+    assert(cracked and passes==6 and poly and seen[poly.key])
+    assert(D.Decode(owner.raw).sites[1].lost==1)
+end
+local legacy=D.Decode("5!Cgp0:487:"..string.rep("A",44))
+assert(legacy.glass==4 and legacy.sites[1].lost==0 and legacy.sites[1].lcd==5)
 assert(D.Decode("0|-118,-73,2,0:1341:AA").history=="AA")
 assert(D.Encode(D.New())=="")
 print("[SmashTube] Screen tests passed")

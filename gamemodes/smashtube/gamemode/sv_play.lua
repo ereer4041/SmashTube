@@ -59,9 +59,9 @@ util.AddNetworkString("SmashTube.GlassChips")
 
 function ST.ScreenImpact(p,speed,hit,factor)
     p.STScreen=p.STScreen or ST.Screen.New()
-    local dirty,cracked,passes=ST.Screen.Impact(p.STScreen,speed,hit,factor)
+    local dirty,cracked,passes,piece=ST.Screen.Impact(p.STScreen,speed,hit,factor)
     if dirty then p:SetNW2String("st.damage",ST.Screen.Encode(p.STScreen)) end
-    return cracked,passes
+    return cracked,passes,piece
 end
 
 local function registerHit(p,emitter,speed,hit,factor,point,normal)
@@ -69,18 +69,25 @@ local function registerHit(p,emitter,speed,hit,factor,point,normal)
     p:SetNW2Int("st.peak",math.max(p:GetNW2Int("st.peak"),math.Round(speed)))
     p:SetNW2Float("st.impact",CurTime())
 
-    local cracked,passes=ST.ScreenImpact(p,speed,hit,factor)
+    local cracked,passes,piece=ST.ScreenImpact(p,speed,hit,factor)
     if cracked then
         local force=speed*factor
         local power=math.Clamp((force-160)/490,0,1)
         emitter:EmitSound("physics/glass/glass_impact_bullet"..math.random(1,4)..".wav",
             62+math.floor(power*10),math.random(108,124),0.32+0.38*power)
         -- Only fresh, forceful breaks eject grit. Snapshots and pickups never do.
-        if passes>=3 and force>=320 then
+        if piece or (passes>=3 and force>=320) then
             net.Start("SmashTube.GlassChips",true)
             net.WriteVector(point)
             net.WriteNormal(normal)
             net.WriteUInt(math.min(14,2+math.floor(power*6+passes*0.4)),4)
+            -- Send a cell ID and seed only for a newly released fragment.
+            net.WriteBool(piece~=nil)
+            if piece then
+                net.WriteUInt(p.STScreen.seed,16)
+                net.WriteUInt(piece.key,13)
+                net.WriteUInt(math.Round(power*255),8)
+            end
             net.SendPVS(point)
         end
     else

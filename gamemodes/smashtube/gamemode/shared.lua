@@ -5,7 +5,7 @@ GM.Author = "SmashTube"
 GM.Website = "https://github.com/ereer4041/SmashTube"
 
 SmashTube = SmashTube or {}
-SmashTube.Version = "0.0.3-dev.4"
+SmashTube.Version = "0.0.3-dev.5"
 
 function SmashTube.CanReach(ply, phone)
     local eye = ply:EyePos()
@@ -20,6 +20,7 @@ local ST = SmashTube
 ST.Device={name="iPhone 6s",finish="Space Gray",mass=0.143,
     half=Vector(33.55,69.15,3.55)/25.4, hull=Vector(3.1,3.1,3.1)}
 include("sh_screen.lua")
+include("sh_spall.lua")
 local half=ST.Device.half
 -- View aim, strength and launch point are shared by the preview and server.
 ST.ChargeTime=1.15

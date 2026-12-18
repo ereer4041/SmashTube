@@ -1,5 +1,7 @@
 AddCSLuaFile("shared.lua")
 AddCSLuaFile("sh_screen.lua")
+AddCSLuaFile("sh_spall.lua")
+AddCSLuaFile("cl_shards.lua")
 AddCSLuaFile("cl_glass.lua")
 AddCSLuaFile("cl_damage.lua")
 AddCSLuaFile("cl_init.lua")

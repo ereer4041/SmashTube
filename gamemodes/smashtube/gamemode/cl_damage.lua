@@ -106,7 +106,7 @@ local function glass(graph,prev)
         -- Thin branches need coverage across a pixel even at arm's length.
         -- Reduce opacity with width to keep their apparent weight.
         local tail=l[8] or w
-        local coverage=max(0.94,(w+tail)*0.41)
+        local coverage=max(0.98,(w+tail)*0.46)
         local k0=min(1,w*shine/coverage)
         local k1=min(1,tail*shine/coverage)
         local scale=coverage/math.sqrt(dx*dx+dy*dy)
@@ -114,11 +114,15 @@ local function glass(graph,prev)
         -- A thin opaque seam cuts light from the backlit pixels. The
         -- much fainter specular edge sits to one side of that seam.
         local t=buffer(sheets[1])
-        bevel(t,x,y,u,v,-a*1.38,-b*1.38,1,3,7,253*k0,253*k1)
-        bevel(t,x,y,u,v,a*1.13,b*1.13,3,7,13,241*k0,241*k1)
+        bevel(t,x,y,u,v,-a*1.52,-b*1.52,1,3,7,255*k0,255*k1)
+        bevel(t,x,y,u,v,a*1.20,b*1.20,3,7,13,250*k0,250*k1)
         local f=buffer(light(l[7]))
-        bevel(f,x+a*0.42,y+b*0.42,u+a*0.42,v+b*0.42,a*1.09,b*1.09,209,234,248,207*k0,207*k1)
-        bevel(f,x+a*0.42,y+b*0.42,u+a*0.42,v+b*0.42,-a*0.73,-b*0.73,145,174,191,133*k0,133*k1)
+        -- Tiny changes of bevel along the same fissure interrupt the highlight.
+        -- The pattern stays attached to the surface during wrist motion.
+        local glimmer=0.47+0.78*(sin(x*1.71+y*0.87)*0.5+0.5)^2
+        local h0,h1=glimmer*k0,glimmer*k1
+        bevel(f,x+a*0.58,y+b*0.58,u+a*0.58,v+b*0.58,a*1.06,b*1.06,209,234,248,205*h0,205*h1)
+        bevel(f,x+a*0.58,y+b*0.58,u+a*0.58,v+b*0.58,-a*0.83,-b*0.83,145,174,191,142*h0,142*h1)
         -- Local flaking where the crack opens. Avoid a uniform-width stroke.
         if w>0.82 and k0>k1*1.23 then
             add(t,x,y,3,7,12,182*k0)
@@ -151,13 +155,13 @@ local function drawGlass(sheets,dir,ang,gain,stage)
     -- Raised edges reflect ambient light most strongly at a grazing angle.
     local edge=min(1,(x*x+y*y)*2.1)
     local dark=stage==5 and 1 or stage==4 and 0.62 or 0
-    local level=(0.12+gain*0.88)*(0.125+dark*0.56+edge*0.81)
+    local level=(0.12+gain*0.88)*(0.13+dark*0.64+edge*0.81)
     for i,s in ipairs(sheets) do
         if i>1 then
             local mat=glint[i-1]
             local tilt=t-(i-1.5)*tau/bands
             local shine=(0.5+cos(tilt)*0.5)^9
-            mat:SetFloat("$alpha",min(1,level*(0.19+0.92*shine)))
+            mat:SetFloat("$alpha",min(1,level*(0.24+1.06*shine)))
             render.SetMaterial(mat)
         end
         for _,m in ipairs(s.mesh) do m:Draw() end
@@ -279,7 +283,143 @@ local function panel(s)
     return bake(t,0.001)
 end
 
+-- The top layer can flake away while the LCD underneath is still working.
+-- Match shared edges before building the lip so adjacent losses open into
+-- one continuous recess. Only the perimeter casts a shadow or glints.
+local function recesses(s,graph)
+    local bed,wall,edges,seen={},{},{},{}
+    local function pointKey(p)
+        return math.floor(p[1]*100+0.5)*60000+math.floor(p[2]*100+0.5)
+    end
+    local function addCell(poly)
+        if not poly or seen[poly.key] then return end
+        seen[poly.key]=true
+        local a=poly[#poly]
+        local cx,cy=0,0
+        for _,p in ipairs(poly) do cx,cy=cx+p[1],cy+p[2] end
+        cx,cy=cx/#poly,cy/#poly
+        local grit=randomFor({x=poly.key,y=0},s.seed)
+        for i,b in ipairs(poly) do
+            local u,v=pointKey(a),pointKey(b)
+            local k=min(u,v)..":"..max(u,v)
+            if edges[k] then edges[k].shared=true
+            else edges[k]={a,b} end
+            if i>=3 then
+                -- The dark polarizer still transmits the picture. Beyond the
+                -- active LCD there is only the rough backing of the bezel.
+                for _,p in ipairs({poly[1],a,b}) do
+                    local x,y=p[1],p[2]
+                    local border=clamp(max(abs(x)-W,abs(y)-H)*0.45,0,1)
+                    local q=27+border*23+sin(x*0.49-y*0.22)*6
+                    add(bed,x,y,q,q+1,q+7,143+border*49)
+                end
+            end
+            a=b
+        end
+        -- Traces of adhesive and powdered glass. Keep them inside the
+        -- missing cell using barycentric coordinates on its centre fan.
+        for i,b in ipairs(poly) do
+            local function fleck(u,v)
+                return cx+(a[1]-cx)*u+(b[1]-cx)*v,cy+(a[2]-cy)*u+(b[2]-cy)*v
+            end
+            for j=1,3 do
+                local u,v=0.07+grit()*0.43,0.07+grit()*0.23
+                local x,y=fleck(u,v)
+                local dx,dy=fleck(u+grit()*0.17,v)
+                local ex,ey=fleck(u,v+grit()*0.18)
+                local q=grit()<0.68 and 2 or 169
+                add(bed,x,y,q,q+3,q+9,150)
+                add(bed,dx,dy,q,q+3,q+9,87)
+                add(bed,ex,ey,q,q+3,q+9,57)
+            end
+            a=b
+        end
+    end
+    for i,site in ipairs(s.sites) do
+        local n=site.lost or 0
+        if n>0 then
+            local hub=graph.hubs[i]
+            hub.cells=hub.cells or D.Fragments(s.seed,site)
+            for j=1,n do addCell(hub.cells[j]) end
+        end
+    end
+    if #bed==0 then return end
+    local function vertex(p,z,q,alpha)
+        wall[#wall+1]={Vector(p[1]*0.01,-p[2]*0.01,plane+z),q,alpha}
+    end
+    for _,edge in pairs(edges) do
+        if not edge.shared then
+            local a,b=edge[1],edge[2]
+            local x,y,u,v=a[1],a[2],b[1],b[2]
+            local dx,dy=u-x,v-y
+            local len=math.sqrt(dx*dx+dy*dy)
+            if len>0.05 then
+                local nx,ny=-dy/len,dx/len
+                local rand=randomFor({x=math.Round(x),y=math.Round(y)},s.seed)
+                bevel(bed,x,y,u,v,nx*2.7,ny*2.7,1,3,7,192,192)
+                local q=44+rand()^2*112
+                local high=0.019+rand()*0.006
+                vertex(a,0.002,7,238) vertex(a,high,q,212) vertex(b,high,q,212)
+                vertex(b,high,q,212) vertex(b,0.002,7,238) vertex(a,0.002,7,238)
+                -- Broken bevels, with a few bright flakes still attached.
+                local n=math.ceil(len/2.5)
+                for j=1,n do
+                    local c={x+dx*(j-1)/n,y+dy*(j-1)/n}
+                    local d={x+dx*j/n,y+dy*j/n}
+                    local width=0.56+rand()^2*2.35
+                    local tip={d[1]-nx*width,d[2]-ny*width}
+                    local tint=98+rand()*137
+                    vertex(c,high,tint,228) vertex(d,high,tint,174) vertex(tip,0.009,36,111)
+                    local lip={c[1]+nx*width*0.62,c[2]+ny*width*0.62}
+                    vertex(c,high,tint,189) vertex(d,high,tint,113) vertex(lip,0.005,65,41)
+                end
+            end
+        end
+    end
+    local rim=Mesh()
+    mesh.Begin(rim,MATERIAL_TRIANGLES,#wall/3)
+    for _,p in ipairs(wall) do
+        mesh.Position(p[1])
+        mesh.Color(p[2],p[2]+7,p[2]+14,p[3])
+        mesh.TexCoord(0,0,0)
+        mesh.AdvanceVertex()
+    end
+    mesh.End()
+    return bake(bed,0.002),rim
+end
+
+-- Reserve one stencil bit only over the exposed cells. Redrawing the bed
+-- releases it immediately, without clearing the rest of the scene stencil.
+local function maskOpenings(bed)
+    render.SetStencilEnable(true)
+    render.SetStencilWriteMask(128)
+    render.SetStencilTestMask(128)
+    render.SetStencilReferenceValue(128)
+    render.SetStencilFailOperation(STENCIL_KEEP)
+    render.SetStencilZFailOperation(STENCIL_KEEP)
+    render.SetStencilPassOperation(STENCIL_REPLACE)
+    render.SetStencilCompareFunction(STENCIL_ALWAYS)
+    bed:Draw()
+    render.SetStencilPassOperation(STENCIL_KEEP)
+    render.SetStencilCompareFunction(STENCIL_NOTEQUAL)
+end
+local function finishOpenings(c)
+    render.SetMaterial(layer)
+    render.SetStencilCompareFunction(STENCIL_ALWAYS)
+    render.SetStencilPassOperation(STENCIL_ZERO)
+    render.OverrideColorWriteEnable(true,false)
+    c.bed:Draw()
+    render.OverrideColorWriteEnable(false,true)
+    render.SetStencilPassOperation(STENCIL_KEEP)
+    render.SetStencilWriteMask(255)
+    render.SetStencilTestMask(255)
+    render.SetStencilReferenceValue(0)
+    render.SetStencilEnable(false)
+    c.rim:Draw()
+end
+
 local function destroy(c)
+    if c.bed then c.bed:Destroy() c.rim:Destroy() end
     if c.panel then c.panel:Destroy() end
     if c.glass then
         for _,s in ipairs(c.glass) do
@@ -309,6 +449,7 @@ local function refresh(p,raw)
             c.graph=ST.Glass.Build(s,graph)
             c.glass=glass(c.graph,graph==c.graph and old.glass or nil)
         end
+        c.bed,c.rim=recesses(s,c.graph)
     end
     if old then destroy(old) end
     cache[p]=c
@@ -355,8 +496,10 @@ function ST.DrawScreenDamage(p,model,pos,ang,gain)
         local dir=EyePos()-pos
         local near=dir:LengthSqr()<40^2
         dir:Normalize()
+        if c and c.bed then maskOpenings(c.bed) end
         if near then sheen(dir,ang,gain) end
         if c and c.glass then drawGlass(c.glass,dir,ang,gain,c.stage) end
+        if c and c.bed then finishOpenings(c) end
     cam.PopModelMatrix()
 end
 
@@ -364,6 +507,11 @@ end
 net.Receive("SmashTube.GlassChips",function()
     local point,normal,count=net.ReadVector(),net.ReadNormal(),net.ReadUInt(4)
     if EyePos():DistToSqr(point)>360^2 then return end
+    if net.ReadBool() then
+        local seed,key,power=net.ReadUInt(16),net.ReadUInt(13),net.ReadUInt(8)
+        local poly=D.FragmentByKey(seed,key)
+        if poly then ST.ThrowGlassShard(point,normal,poly,power/255) end
+    end
     local source=point+normal*0.28
     local emitter=ParticleEmitter(source)
     if not emitter then return end

@@ -233,7 +233,11 @@ local function grow(g,site,id,index)
                 for _=1,5 do
                     local l=trunks[1+floor(rand()*n)]
                     local len2=(l[3]-l[1])^2+(l[4]-l[2])^2
+                    -- Existing seams concentrate stress near the strike.
+                    -- Keep a few distant fractures, especially on later hits.
+                    local d2=(l[1]-cx)^2+(l[2]-cy)^2
                     local weight=len2/(1+(l.cuts and #l.cuts or 0))
+                    if j%3~=0 then weight=weight/(1+d2/(56+2*tier)^2) end
                     if weight>score then best,score=l,weight end
                 end
                 local t=0.15+rand()*0.7
@@ -242,14 +246,20 @@ local function grow(g,site,id,index)
                 local a=math.atan2(best[4]-best[2],best[3]-best[1])
                 local tilt=j%3==0 and 0.26+rand()*0.46 or 0.89+rand()*0.85
                 local before=#g.lines
-                path(x,y,a+sign()*tilt,36+rand()*126,0.87+rand()*0.48,0)
+                path(x,y,a+sign()*tilt,36+rand()*126,0.53+rand()^2*0.62,0)
                 if #g.lines>before then cut(best,t) end
                 if #g.lines-first>=64 or #g.lines>=g.lineLimit then break end
             end
         end
         if edge or #g.lines==first then
             local offset=sign()*(5+rand()*min(72,tier*5))
-            fromRim(offset,axis+sign()*rand()*0.71,45+rand()*126,1.14)
+            fromRim(offset,axis+sign()*rand()*0.71,45+rand()*126,0.86)
+        end
+        -- Fine forks thread together the long seams. Stop at neighbouring
+        -- glass boundaries, with a small fixed budget per late growth pass.
+        for i=1,min(#branches,3) do
+            local b=branches[i]
+            path(b[1],b[2],b[3],min(b[4],26),b[5],2)
         end
         hub.tips={}
         -- Crush a small cluster inside the growing band around the impact.
@@ -258,7 +268,7 @@ local function grow(g,site,id,index)
         local radius=(0.4+rand()*0.6)*(7+4.4*math.sqrt(tier))
         local px,py=cx+cos(a)*radius,cy+sin(a)*radius
         if inside(px,py) then
-            local extent=3+rand()*4
+            local extent=2+rand()*3
             local ox,oy
             for k=0,6 do
                 local dir=a+k*tau/6
@@ -267,7 +277,7 @@ local function grow(g,site,id,index)
                 if k>0 then
                     chip(g,px,py,ox,oy,x,y,8,189)
                     chip(g,px,py,ox,oy,x,y,180+rand()*61,54+rand()*163,dir)
-                    if inside(x,y) then path(x,y,dir,8+rand()*19,0.84+rand()*0.58,2) end
+                    if inside(x,y) then path(x,y,dir,8+rand()*19,0.50+rand()*0.52,2) end
                 end
                 ox,oy=x,y
             end
