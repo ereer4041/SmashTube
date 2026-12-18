@@ -12,6 +12,9 @@ end
 local function cancelAction(p)
     p.STAction=nil
     p.STSwing=nil
+    p.STHammer=nil
+    p:SetNW2Float("st.hammerStart",0)
+    p:SetNW2Float("st.hammerSwing",0)
     p:SetNW2Float("st.drawback",0)
     p:SetNW2Float("st.swing",0)
 end
@@ -21,6 +24,7 @@ local function removePhone(p)
     if IsValid(p.STPhone) then p.STPhone:Remove() end
     p.STPhone = nil
     p:SetNW2Bool("st.away",false)
+    p:SetNW2Bool("st.placed",false)
     p:SetNW2Entity("st.device", NULL)
     clearCharge(p)
 end
@@ -95,7 +99,91 @@ local function registerHit(p,emitter,speed,hit,factor,point,normal)
     end
 end
 
+-- The support holds the device steady for precise blows. Parenting also
+-- follows moving props without adding a heavy constraint to the prop.
+function ST.PlacePhone(p)
+    local now=CurTime()
+    if not held(p) or p.STCharge or p.STAction or p.STSwing or now<(p.STNextPlace or 0)
+        or now<(p.STNextDrop or 0) then return end
+    p.STNextPlace=now+0.25
+    local pos,rot,tr=ST.PlaceTrace(p)
+    if not pos then p:SetNW2Float("st.badPlace",now) return end
+    local phone=ents.Create("st_handset")
+    if not IsValid(phone) then return end
+    phone:SetOwner(p)
+    phone:SetPos(pos)
+    phone:SetAngles(rot)
+    phone:Spawn()
+    phone:PhysicsDestroy()
+    phone:SetMoveType(MOVETYPE_NONE)
+    phone:SetSolid(SOLID_NONE)
+    if not tr.HitWorld then phone:SetParent(tr.Entity) end
+    phone.Landed=true
+    phone.Placed=true
+    phone.ReachAt=now+0.12
+    phone.SupportFactor=0.68+0.32*hardness(tr.MatType)
+    p.STPhone=phone
+    p.STPreviousHand=nil
+    p:SetNW2Entity("st.device",phone)
+    p:SetNW2Bool("st.away",true)
+    p:SetNW2Bool("st.placed",true)
+    p:SetNW2Bool("st.landed",true)
+    p:SetNW2Int("st.hits",0)
+    p:SetNW2Int("st.peak",0)
+    p:SetNW2Float("st.impact",0)
+    p:SetNW2Float("st.caught",0)
+    p:SetNW2Float("st.miss",0)
+    p:SetNW2Float("st.hammerSwing",0)
+    phone:EmitSound("physics/plastic/plastic_box_impact_soft1.wav",54,119,0.42)
+    return phone
+end
+util.AddNetworkString("SmashTube.Place")
+net.Receive("SmashTube.Place",function(bits,p)
+    if bits==0 then ST.PlacePhone(p) end
+end)
+
+-- The server owns the target, contact point, charge time and damage. Lock
+-- the point on release, then check access again at the end of the swing.
+function ST.HammerAction(p,pressed)
+    local now,phone=CurTime(),p.STPhone
+    if not IsValid(phone) or not phone.Placed or not p:Alive() or p:InVehicle() then return end
+    if pressed then
+        if p.STHammer or p.STSwing or now<(p.STActionAt or 0) then return end
+        p.STHammer=now
+        p:SetNW2Float("st.hammerStart",now)
+        return
+    end
+    if not p.STHammer then return end
+    local power=math.Clamp((now-p.STHammer)/ST.Windup,0,1)
+    p.STHammer=nil
+    p:SetNW2Float("st.hammerStart",0)
+    local _,hit=ST.HammerAim(p,phone)
+    local swing={device=phone}
+    p.STSwing=swing
+    p.STActionAt=now+ST.SwingTime+ST.Recovery
+    p:SetNW2Float("st.hammerSwing",now)
+    p:SetNW2Float("st.hammerPower",power)
+    p:SetNW2Vector("st.hammerTarget",hit or vector_origin)
+    p:EmitSound("weapons/iceaxe/iceaxe_swing1.wav",56,126-power*24,0.18+0.38*power)
+    timer.Simple(ST.SwingTime,function()
+        if not IsValid(p) or p.STSwing~=swing then return end
+        p.STSwing=nil
+        if not p:Alive() or p:InVehicle() or not IsValid(phone) or p.STPhone~=phone then return end
+        local point=hit and phone:LocalToWorld(hit)
+        if not point or not ST.CanReach(p,phone) or phone:GetUp():Dot(p:EyePos()-point)<=0
+            or util.TraceLine({start=p:EyePos(),endpos=point,filter={p,phone},mask=MASK_SOLID}).Hit then
+            p:SetNW2Float("st.miss",CurTime())
+            return
+        end
+        local speed=193+527*power^1.42
+        registerHit(p,phone,speed,hit,phone.SupportFactor,point,phone:GetUp())
+        phone:EmitSound("physics/metal/metal_solid_impact_hard1.wav",61+9*power,132-18*power,0.17+power*0.32)
+        p:ViewPunch(Angle(-0.15-0.65*power,0,0.2*power))
+    end)
+end
+
 function ST.Contact(phone,data)
+    if phone.Placed then return end
     local p=phone:GetOwner()
     if not IsValid(p) or p.STPhone~=phone then return end
     -- First contact ends the clean catch window, including soft landings.
@@ -200,6 +288,8 @@ hook.Add("KeyPress","ST.Play",function(p,key)
         p.STResetAt=CurTime()+1
     elseif key==IN_USE then
         grab(p)
+    elseif key==IN_ATTACK and IsValid(p.STPhone) and p.STPhone.Placed then
+        ST.HammerAction(p,true)
     elseif key==IN_ATTACK2 and p.STCharge then
         clearCharge(p)
     elseif held(p) and not p.STAction and not p.STSwing then
@@ -215,6 +305,7 @@ hook.Add("KeyPress","ST.Play",function(p,key)
 end)
 
 hook.Add("KeyRelease","ST.Throw",function(p,key)
+    if key==IN_ATTACK and p.STHammer then ST.HammerAction(p,false) return end
     if key~=IN_ATTACK or not p.STCharge then return end
     local power=ST.ThrowPower(CurTime()-p.STCharge)
     clearCharge(p)

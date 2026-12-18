@@ -239,6 +239,7 @@ hook.Add("PostDrawOpaqueRenderables","ST.FirstPerson",function(depth, sky, sky3d
         return
     end
     local eye, view = EyePos(), EyeAngles()
+    if ST.Placing or ply:GetNW2Bool("st.placed") then hand.time=nil return end
     local away=ply:GetNW2Bool("st.away")
     local pos, ang, pitch, distance, reach, open
     if away then

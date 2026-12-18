@@ -87,7 +87,29 @@ hook.Add("HUDPaint", "ST.GripHints", function()
         local _,_,hit=ST.StrikeTrace(p,p:EyePos(),p:EyeAngles(),ST.Rotation)
         inRange=hit~=nil
     end
-    if away and IsValid(device) then
+    local placed=away and p:GetNW2Bool("st.placed")
+    local fail=p:GetNW2Float("st.badPlace")
+    if ST.Placing or (not away and fail>0 and now-fail<0.92) then
+        local ok=ST.Placing and ST.PlacePos
+        local tip=ok and "Отпусти H, чтобы положить   ·   ПКМ  отмена"
+            or ST.Placing and ST.PlaceAng or "Подойди ближе и выбери ровное место"
+        draw.RoundedBox(6,x-174,y+52,348,32,ink)
+        text(tip,x,y+68,ok and lime or warn)
+        draw.RoundedBox(3,x-3,y-3,6,6,ok and lime or warn)
+    elseif placed and IsValid(device) and ST.CanReach(p,device) then
+        local aimed=ST.HammerAim(p,device)
+        local color=aimed and lime or paper
+        draw.RoundedBox(4,x-4,y-4,8,8,ink)
+        draw.RoundedBox(2,x-2,y-2,4,4,color)
+        if p:GetNW2Float("st.hammerStart")>0 then
+            local power=ST.HammerCharge(p)
+            local y0=ScrH()-76
+            draw.RoundedBox(8,x-112,y0-26,224,53,ink)
+            text(aimed and "ЗАМАХ    "..math.Round(power*100).."%" or "Наведи на стекло",x,y0-9,aimed and lime or warn)
+            draw.RoundedBox(3,x-96,y0+7,192,6,muted)
+            draw.RoundedBox(3,x-96,y0+7,math.max(1,power*192),6,aimed and lime or warn)
+        end
+    elseif away and IsValid(device) then
         local point=device:GetPos():ToScreen()
         local reach=ST.CanReach(p,device)
         local dist=math.Round(device:GetPos():Distance(p:EyePos())*0.0254,1)
@@ -137,7 +159,7 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     local caught=p:GetNW2Float("st.caught")
     local impact=p:GetNW2Float("st.impact")
     local missed=p:GetNW2Float("st.miss")
-    if missed>impact and missed>caught and now-missed<0.7 and not away then
+    if missed>impact and missed>caught and now-missed<0.7 and (not away or placed) then
         draw.SimpleTextOutlined("Мимо", "ST.Name",x,90,muted,1,1,2,ink)
     elseif caught>0 and now-caught<1.6 then
         draw.SimpleTextOutlined("ПОЙМАНО   ×"..streak,"ST.Name",x,90,lime,1,1,2,ink)
@@ -162,7 +184,7 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     local l=math.min(24,math.floor(ScrW()*0.03))
     local width=360
     local short=away or edit or front or back or charge>0
-    local height=short and 109 or 134
+    local height=short and 109 or 161
     local t=ScrH()-l-height
     draw.RoundedBox(10,l,t,width,height,card)
     l=l+16
@@ -171,6 +193,7 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     if away then
         label=hits>0 and "Пик   "..math.Round(p:GetNW2Int("st.peak")*0.0254,1).." м/с" or "В воздухе"
         if p:GetNW2Bool("st.landed") and hits==0 then label="На земле" end
+        if placed then label="Молоток   /   Ударов  "..hits end
     elseif front or back then
         label=(back and "Корпус" or "Экран").."   /   "..math.Round(ST.Rotation.x*44).."°"
     elseif edit then label="Взмах"
@@ -181,7 +204,11 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     surface.SetDrawColor(rule)
     surface.DrawRect(l,t+64,328,1)
     local y0=t+86
-    if away then
+    if placed then
+        binding(l,y0,"ЛКМ","Замах",p:GetNW2Float("st.hammerStart")>0)
+        binding(l+112,y0,"ПКМ","Ближе",ST.HammerZoom>0)
+        binding(l+232,y0,"E","Поднять",IsValid(device) and ST.CanReach(p,device))
+    elseif away then
         binding(l,y0,"E",p:GetNW2Bool("st.landed") and "Поднять" or "Поймать",IsValid(device) and ST.CanReach(p,device))
         binding(l+119,y0,"X","Пнуть",canKick)
         binding(l+221,y0,"R","Новый")
@@ -205,5 +232,6 @@ hook.Add("HUDPaint", "ST.GripHints", function()
         binding(l,y0+27,classic and "Alt" or "СКМ",classic and "Хват" or "Подброс")
         binding(l+119,y0+27,"G","Уронить")
         binding(l+240,y0+27,"R","Новый")
+        binding(l,y0+54,"H","Положить и взять молоток",ST.Placing)
     end
 end)

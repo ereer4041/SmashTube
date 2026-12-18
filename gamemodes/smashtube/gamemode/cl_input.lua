@@ -16,7 +16,7 @@ local gain=CreateClientConVar("st_hand_gain","1",true,false,"Hand gesture sensit
 local camera=CreateClientConVar("st_camera","1",true,false,"Camera follow and sway",0,1)
 local function available()
     local p=LocalPlayer()
-    return ST.Active(p) and not p:GetNW2Bool("st.away") and not p:IsTyping()
+    return ST.Active(p) and not ST.Placing and not p:GetNW2Bool("st.away") and not p:IsTyping()
         and not gui.IsGameUIVisible() and not vgui.CursorVisible() and system.HasFocus()
 end
 
@@ -178,6 +178,12 @@ end)
 
 local stride=0
 hook.Add("CalcView","ST.HeadMotion",function(p,origin,a,fov)
+    if ST.Active(p) and GetViewEntity()==p and not p:ShouldDrawLocalPlayer() then
+        if p:GetNW2Bool("st.placed") then
+            return {origin=origin,angles=a,fov=Lerp(ST.HammerZoom or 0,fov,29)}
+        end
+        if ST.Placing then return {origin=origin,angles=a,fov=fov} end
+    end
     if p:GetNW2Float("st.charge")>0 or ST.Classic() or camera:GetFloat()==0 or not ST.Active(p)
         or GetViewEntity()~=p or p:ShouldDrawLocalPlayer() then return end
     local speed=p:OnGround() and math.min(p:GetVelocity():Length2D()/210,1.4) or 0

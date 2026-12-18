@@ -5,7 +5,7 @@ GM.Author = "SmashTube"
 GM.Website = "https://github.com/ereer4041/SmashTube"
 
 SmashTube = SmashTube or {}
-SmashTube.Version = "0.0.3-dev.5"
+SmashTube.Version = "0.0.3-dev.6"
 
 function SmashTube.CanReach(ply, phone)
     local eye = ply:EyePos()
@@ -118,6 +118,7 @@ end
 ST.SwingTime = 0.12
 ST.Recovery = 0.29
 ST.Windup = 0.63
+include("sh_place.lua")
 
 -- Sweep the centre and the edges along the direction of the hand. Both the
 -- animation and contact test use the first point that actually meets a surface.
@@ -150,6 +151,7 @@ function ST.StrikeTrace(p, eye, view, twist)
 end
 
 function ST.CanKick(p, device)
+    if p:GetNW2Bool("st.placed") then return false end
     if not IsValid(device) or not p:OnGround() or not p:GetNW2Bool("st.landed") then return false end
     local delta=device:GetPos()-p:GetPos()
     if delta.z < -12 or delta.z > 14 or delta:Length2D()>43 then return false end
@@ -198,6 +200,10 @@ if SERVER then
         if IsValid(p) and p.STPhone==self then
             p.STPhone=nil
             p:SetNW2Bool("st.away",false)
+            p:SetNW2Bool("st.placed",false)
+            p:SetNW2Entity("st.device",NULL)
+            p.STHammer=nil
+            p:SetNW2Float("st.hammerStart",0)
         end
     end
 else
