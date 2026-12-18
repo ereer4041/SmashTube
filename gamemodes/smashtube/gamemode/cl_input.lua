@@ -180,7 +180,13 @@ local stride=0
 hook.Add("CalcView","ST.HeadMotion",function(p,origin,a,fov)
     if ST.Active(p) and GetViewEntity()==p and not p:ShouldDrawLocalPlayer() then
         if p:GetNW2Bool("st.placed") then
-            return {origin=origin,angles=a,fov=Lerp(ST.HammerZoom or 0,fov,29)}
+            local device=p:GetNW2Entity("st.device")
+            if IsValid(device) then
+                local dist=math.max(5,origin:Distance(device:GetPos()))
+                fov,ST.HammerSensitivity=ST.HammerFOV(fov,dist,ST.HammerFocus,ST.HammerZoom)
+            end
+            ST.HammerViewFOV=fov
+            return {origin=origin,angles=a,fov=fov}
         end
         if ST.Placing then return {origin=origin,angles=a,fov=fov} end
     end

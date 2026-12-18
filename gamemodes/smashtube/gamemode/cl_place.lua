@@ -1,14 +1,42 @@
 local ST=SmashTube
 ST.Placing=false
 ST.HammerZoom=0
+ST.HammerFocus=0
+ST.HammerSensitivity=1
+-- A small phone on the floor and a phone on a desk should occupy roughly
+-- the same area of the view. Keep the centre ray aligned with server aim.
+function ST.HammerFOV(base,dist,focus,zoom)
+    local span=ST.Device.half.y*2
+    local fraction=Lerp(zoom,0.46,0.79)
+    local tangent=math.tan(math.rad(base)*0.5)
+    local close=math.Clamp(span/(1.5*dist*fraction),0.055,tangent)
+    local scale=(close/tangent)^focus
+    return math.deg(2*math.atan(tangent*scale)),scale
+end
+local function focusPhone(p)
+    if not ST.Active(p) or not p:GetNW2Bool("st.placed") or p:ShouldDrawLocalPlayer() or GetViewEntity()~=p then return false end
+    local device=p:GetNW2Entity("st.device")
+    if not IsValid(device) then return false end
+    local delta=device:GetPos()-p:EyePos()
+    local depth=delta:Dot(p:EyeAngles():Forward())
+    if depth<5 or depth>88 then return false end
+    -- Leave room to aim at the corners. Back out when looking away.
+    local margin=3.45+ST.HammerFocus*1.35
+    return delta:LengthSqr()-depth*depth<margin*margin and ST.CanReach(p,device)
+end
 local held=false
 hook.Add("Think","ST.Placement",function()
     local p=LocalPlayer()
     local ready=ST.Active(p) and not p:IsTyping() and not gui.IsGameUIVisible()
         and not vgui.CursorVisible() and system.HasFocus()
     local h=input.IsKeyDown(KEY_H)
-    local zoom=ready and p:GetNW2Bool("st.placed") and input.IsMouseDown(MOUSE_RIGHT)
+    local focus=focusPhone(p)
+    local zoom=ready and focus and input.IsMouseDown(MOUSE_RIGHT)
+    ST.HammerFocus=math.Approach(ST.HammerFocus,focus and 1 or 0,FrameTime()*4.6)
     ST.HammerZoom=math.Approach(ST.HammerZoom,zoom and 1 or 0,FrameTime()*6.5)
+    if not ST.Active(p) or not p:GetNW2Bool("st.placed") then
+        ST.HammerFocus,ST.HammerZoom,ST.HammerSensitivity=0,0,1
+    end
     if not ready or p:GetNW2Bool("st.away") or input.IsMouseDown(MOUSE_LEFT)
         or input.IsMouseDown(MOUSE_RIGHT) or input.IsKeyDown(KEY_X) then
         ST.Placing=false
@@ -24,7 +52,7 @@ hook.Add("Think","ST.Placement",function()
 end)
 
 hook.Add("AdjustMouseSensitivity","ST.HammerZoom",function()
-    if ST.HammerZoom>0 then return Lerp(ST.HammerZoom,1,0.25) end
+    if ST.HammerFocus>0 then return ST.HammerSensitivity end
 end)
 function ST.HammerCharge(p)
     local start=p:GetNW2Float("st.hammerStart")

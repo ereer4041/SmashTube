@@ -206,7 +206,7 @@ hook.Add("HUDPaint", "ST.GripHints", function()
     local y0=t+86
     if placed then
         binding(l,y0,"ЛКМ","Замах",p:GetNW2Float("st.hammerStart")>0)
-        binding(l+112,y0,"ПКМ","Ближе",ST.HammerZoom>0)
+        binding(l+112,y0,"ПКМ","Макро",ST.HammerZoom>0)
         binding(l+232,y0,"E","Поднять",IsValid(device) and ST.CanReach(p,device))
     elseif away then
         binding(l,y0,"E",p:GetNW2Bool("st.landed") and "Поднять" or "Поймать",IsValid(device) and ST.CanReach(p,device))

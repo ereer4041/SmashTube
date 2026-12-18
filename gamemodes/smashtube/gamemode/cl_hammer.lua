@@ -5,10 +5,48 @@ local mat=CreateMaterial("st_hammer_finish","UnlitGeneric",{
     ["$basetexture"]="models/debug/debugwhite",["$model"]="1",
     ["$vertexcolor"]="1",["$nocull"]="1"
 })
-local steel={135,149,164}
-local gunmetal={56,67,81}
+-- Wooden Hammer 01 by James Ray Cock, Poly Haven (CC0).
+-- Decode the packed glTF once, retaining the original UVs and vertex normals.
+local diffuse=Material("smashtube/wooden_hammer_01.jpg","smooth mips")
+local tool=CreateMaterial("st_hammer_oak_01","VertexLitGeneric",{
+    ["$basetexture"]="models/debug/debugwhite",["$model"]="1",["$nocull"]="1",
+    ["$halflambert"]="1"
+})
+if not diffuse:IsError() then tool:SetTexture("$basetexture",diffuse:GetTexture("$basetexture")) end
+local function buildTool()
+    local data=util.Decompress(util.Base64Decode(include("cl_hammer_mesh.lua")))
+    local cursor=1
+    local function word()
+        local a,b=data:byte(cursor,cursor+1)
+        cursor=cursor+2
+        return a+b*256
+    end
+    local function coord() return (word()-4096)/2540 end
+    local function component()
+        local n=data:byte(cursor)
+        cursor=cursor+1
+        return (n>=128 and n-256 or n)/127
+    end
+    local vertices={}
+    for i=1,word() do
+        vertices[i]={Vector(coord(),coord(),coord()),Vector(component(),component(),component()),
+            word()/65535,word()/65535}
+    end
+    local body=Mesh(tool)
+    mesh.Begin(body,MATERIAL_TRIANGLES,(#data-cursor+1)/6)
+    while cursor<=#data do
+        local v=vertices[word()]
+        mesh.Position(v[1])
+        mesh.Normal(v[2])
+        mesh.Color(255,255,255,255)
+        mesh.TexCoord(0,v[3],v[4])
+        mesh.AdvanceVertex()
+    end
+    mesh.End()
+    return body
+end
 local rubber={32,39,47}
-local amber={235,135,32}
+local trim={112,91,62}
 local glove={59,65,68}
 local sleeve={46,62,81}
 local function build(arm)
@@ -38,9 +76,6 @@ local function build(arm)
                     local a,b,c,d=prev[i],prev[j],ring[j],ring[i]
                     local normal=(b-a):Cross(d-a):GetNormalized()
                     local shade=0.76+normal:Dot(Vector(-0.15,-0.28,0.31))
-                    if col==steel or col==gunmetal then
-                        shade=shade+0.58*math.abs(normal:Dot(Vector(-0.69,-0.71,0.11)))^8
-                    end
                     triangle(a,b,c,col,shade)
                     triangle(a,c,d,col,shade)
                 end
@@ -54,29 +89,11 @@ local function build(arm)
     if arm then
         loft("x",vector_origin,{
             {0,0.82,0.91,rubber},{0.055,1.08,1.14,rubber},
-            {0.064,1.09,1.15,amber},{0.12,1.14,1.23,rubber},
+            {0.064,1.09,1.15,trim},{0.12,1.14,1.23,rubber},
             {0.14,1.43,1.52,sleeve},{0.18,1.37,1.46,sleeve},
             {0.23,1.56,1.65,sleeve},{1,1.96,2.1,sleeve}
         })
     else
-        -- Hardened striking face, dark forged waist, tapered cross peen.
-        loft("z",vector_origin,{
-            {0,0.46,0.46,steel},{0.06,0.51,0.51,steel},
-            {0.41,0.51,0.51,steel},{0.48,0.45,0.45,steel},
-            {0.94,0.42,0.42,gunmetal},{1.31,0.62,0.53,gunmetal},
-            {2.35,0.62,0.53,gunmetal},{2.54,0.49,0.45,gunmetal},
-            {3.55,0.13,0.55,gunmetal},{3.77,0.09,0.55,steel},
-            {3.83,0.055,0.51,steel}
-        })
-        loft("x",Vector(0,0,1.82),{
-            {-0.68,0.29,0.38,amber},{-0.64,0.32,0.41,amber},
-            {0.56,0.32,0.41,amber},{0.63,0.42,0.49,rubber},
-            {1.33,0.38,0.46,rubber},{1.46,0.32,0.40,amber},
-            {4.75,0.33,0.42,amber},{4.88,0.39,0.48,rubber},
-            {5.02,0.39,0.48,amber},{5.11,0.40,0.48,rubber},
-            {9.8,0.43,0.53,rubber},{10.02,0.47,0.59,amber},
-            {10.3,0.45,0.55,rubber},{10.4,0.34,0.45,rubber}
-        })
         -- Padded work glove. Knuckles wrap around the shaft, the thumb
         -- crosses the forefinger and the cuff continues into the sleeve.
         loft("x",Vector(0,0,2.37),{
@@ -112,7 +129,8 @@ local function build(arm)
     return result
 end
 if ST.HammerMesh then ST.HammerMesh:Destroy() ST.SleeveMesh:Destroy() end
-ST.HammerMesh,ST.SleeveMesh=build(false),build(true)
+if ST.GloveMesh then ST.GloveMesh:Destroy() end
+ST.HammerMesh,ST.GloveMesh,ST.SleeveMesh=buildTool(),build(false),build(true)
 local function draw(model,pos,ang,scale)
     local m=Matrix()
     m:SetTranslation(pos)
@@ -126,8 +144,7 @@ end
 function ST.DrawHammer(p,device,aim,charge,t,power)
     local eye,view=EyePos(),EyeAngles()
     local f,r,u=view:Forward(),view:Right(),view:Up()
-    local ray=gui.ScreenToVector(ScrW()*0.5,0)
-    local fov=math.Clamp(ray:Dot(u)/math.max(0.1,ray:Dot(f)),0.13,1.2)
+    local fov=math.tan(math.rad(ST.HammerViewFOV or p:GetFOV())*0.5)*0.75
     local reach,lift=0,charge
     if t then
         if t<ST.SwingTime then
@@ -138,24 +155,34 @@ function ST.DrawHammer(p,device,aim,charge,t,power)
             lift=0
         end
     end
-    local depth=math.Clamp(eye:Distance(device:GetPos())*0.61,8,19)
+    local depth=math.Clamp(eye:Distance(device:GetPos())*0.72,6,math.min(66,15/fov))
     local span=depth*fov
-    local size=span/9.6
+    local size=math.min(1.05,span/8.2)
     local bob=math.sin(CurTime()*1.93)*0.012
-    local rest=eye+f*depth+r*(span*(0.55+lift*0.10))+u*(span*(-0.15+bob+lift*0.47))
+    local rest=eye+f*depth+r*(span*(0.54+lift*0.08))+u*(span*(-0.16+bob+lift*0.50))
     local normal=device:GetUp()
     local target=aim or (eye+f*depth-u*span*0.31)
     local z=LerpVector(reach,r*0.8+u*(0.44+lift*0.32)-f*0.42,normal):GetNormalized()
     local x=r*0.54-u*0.86-f*0.49
     x=(x-z*x:Dot(z)):GetNormalized()
     local ang=x:AngleEx(z)
-    local s=Lerp(reach,size,aim and math.min(1,size*2.7) or size)
+    local s=Lerp(reach,size,aim and 1 or size)
     local pos=LerpVector(reach,rest,target)+normal*(reach*(1-reach)*span*0.59)
-    local wrist=pos+(x*8.34+z*2.23)*s
-    local fore=eye+f*5.5+r*(7*fov)-u*(10*fov)-wrist
+    local wrist=pos+(x*8.34+z*2.54)*s
+    -- Keep the sleeve outside the sight line even with a narrow telephoto FOV.
+    local fore=(r*0.85-u*1.35-f*0.78)*(s*6.8)
     local gain=math.Clamp(0.65+render.GetLightColor(device:GetPos()):Length()*0.26,0.65,1.08)
     mat:SetVector("$color2",Vector(gain,gain,gain))
     render.SetMaterial(mat)
-    draw(ST.HammerMesh,pos,ang,Vector(s,s,s))
+    draw(ST.GloveMesh,pos+z*(0.31*s),ang,Vector(s,s,s))
     draw(ST.SleeveMesh,wrist,fore:AngleEx(z),Vector(fore:Length(),s,s))
+    render.SuppressEngineLighting(true)
+    render.ResetModelLighting(gain*0.32,gain*0.34,gain*0.4)
+    render.SetModelLighting(4,gain*1.74,gain*1.71,gain*1.6)
+    render.SetModelLighting(1,gain*0.83,gain*0.91,gain*1.06)
+    render.SetModelLighting(2,gain*0.68,gain*0.65,gain*0.62)
+    render.SetMaterial(tool)
+    draw(ST.HammerMesh,pos,ang,Vector(s,s,s))
+    render.SuppressEngineLighting(false)
+    render.ResetModelLighting(1,1,1)
 end
