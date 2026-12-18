@@ -1,7 +1,7 @@
 -- Screen-only damage. Positions use hundredths of a Source unit, +Y down.
 -- One short NW2 string is an atomic snapshot, including after a pickup/PVS change.
 local ST=SmashTube
-local D={maxSites=12,maxPasses=6}
+local D={maxSites=24,maxPasses=44,maxTotal=128}
 ST.Screen=D
 
 function D.New(seed)
@@ -62,8 +62,9 @@ function D.Impact(s,speed,hit,hardness)
     end
     -- A later strike at A must respect every intervening crack from B.
     -- Each letter replays one growth pass in order. Never send the polylines.
-    if site.passes>=4 then level=stress>=280 and 1 or 0 end
-    local passes=math.min(level,D.maxPasses-site.passes)
+    -- Past the fourth visual stage even a normal hit can extend the cracks.
+    if site.passes>=4 then level=math.min(level,1) end
+    local passes=math.min(level,D.maxPasses-site.passes,D.maxTotal-#s.history)
     if passes>0 then
         s.seed=s.seed or math.random(1,65535)
         s.history=s.history..string.rep(string.char(64+site.index),passes)
@@ -74,24 +75,44 @@ function D.Impact(s,speed,hit,hardness)
     local cracked=passes>0
     local dirty=cracked or lcd>site.lcd or panel~=s.panel
     site.glass,site.lcd,s.panel=glass,lcd,panel
-    return dirty,cracked
+    return dirty,cracked,site.passes
 end
 
 function D.Encode(s)
     if #s.sites==0 then return "" end
-    local parts={tostring(s.panel)}
-    for _,v in ipairs(s.sites) do
-        parts[#parts+1]=string.format("%d,%d,%d,%d",v.x,v.y,v.glass,v.lcd)
+    -- One site = 8 bits of X, 10 bits of Y and 5 bits of component state.
+    -- Base64 keeps the NW2 string printable. At most 233 bytes including
+    -- the original sequence of A-X growth steps and the decimal seed.
+    local parts={}
+    for i,v in ipairs(s.sites) do
+        local y=v.y+259
+        parts[i]=string.char(v.x+119,y%256,math.floor(y/256)+4*(v.glass+5*v.lcd))
     end
-    local raw=table.concat(parts,"|")
-    if s.history=="" then return raw end
-    return raw..":"..s.seed..":"..s.history
+    return s.panel.."!"..util.Base64Encode(table.concat(parts),true)
+        ..":"..(s.seed or 0)..":"..s.history
 end
 
 function D.Decode(raw)
     local s=D.New()
     s.panel=tonumber(raw:sub(1,1)) or 0
     s.glass=0
+    if raw:sub(2,2)=="!" then
+        local data,seed,order=raw:match("^%d!([^:]+):(%d+):([A-X]*)$")
+        if not data then return s end
+        local bytes=util.Base64Decode(data)
+        if not bytes or #bytes%3~=0 then return s end
+        s.seed,s.history=tonumber(seed),order
+        for i=1,#bytes,3 do
+            local x,y,z=bytes:byte(i,i+2)
+            local state=math.floor(z/4)
+            local glass=state%5
+            s.sites[#s.sites+1]={x=x-119,y=y+256*(z%4)-259,
+                glass=glass,lcd=math.floor(state/5)}
+            s.glass=math.max(s.glass,glass)
+        end
+        return s
+    end
+    -- A live Lua refresh can leave a dev.3 phone in the player's hand.
     for x,y,g,l in raw:gmatch("|(-?%d+),(-?%d+),(%d),(%d)") do
         s.sites[#s.sites+1]={x=tonumber(x),y=tonumber(y),glass=tonumber(g),lcd=tonumber(l)}
         s.glass=math.max(s.glass,tonumber(g))

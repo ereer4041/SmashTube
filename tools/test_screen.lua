@@ -49,7 +49,28 @@ for _,site in ipairs(lcd.sites) do
         D.Impact(lcd,680,Vector(site.x/100,-site.y/100,0.14),1)
     end
 end
-assert(#lcd.history==D.maxPasses*D.maxSites)
+assert(#lcd.history==D.maxTotal)
 assert(#D.Encode(lcd)<256)
+local full=D.Encode(lcd)
+local decoded=D.Decode(full)
+assert(D.Encode(decoded)==full and decoded.history==lcd.history)
+for i,v in ipairs(lcd.sites) do
+    local site=decoded.sites[i]
+    assert(site.x==v.x and site.y==v.y and site.glass==v.glass and site.lcd==v.lcd)
+end
+local hits=D.New(175)
+for i=1,40 do
+    local dirty,crack=D.Impact(hits,680,face,1)
+    assert(dirty and crack)
+end
+assert(#hits.history==D.maxPasses and hits.panel==5)
+assert(not D.Impact(hits,680,face,1))
+local light=D.New(17)
+for i=1,D.maxPasses do
+    local _,crack=D.Impact(light,195,face,1)
+    assert(crack)
+end
+assert(#light.history==D.maxPasses)
+assert(D.Decode("0|-118,-73,2,0:1341:AA").history=="AA")
 assert(D.Encode(D.New())=="")
 print("[SmashTube] Screen tests passed")

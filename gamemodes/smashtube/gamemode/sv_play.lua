@@ -55,20 +55,34 @@ local function hardness(mat)
     return 1
 end
 
+util.AddNetworkString("SmashTube.GlassChips")
+
 function ST.ScreenImpact(p,speed,hit,factor)
     p.STScreen=p.STScreen or ST.Screen.New()
-    local dirty,cracked=ST.Screen.Impact(p.STScreen,speed,hit,factor)
+    local dirty,cracked,passes=ST.Screen.Impact(p.STScreen,speed,hit,factor)
     if dirty then p:SetNW2String("st.damage",ST.Screen.Encode(p.STScreen)) end
-    return cracked
+    return cracked,passes
 end
 
-local function registerHit(p,emitter,speed,hit,factor)
+local function registerHit(p,emitter,speed,hit,factor,point,normal)
     p:SetNW2Int("st.hits",p:GetNW2Int("st.hits")+1)
     p:SetNW2Int("st.peak",math.max(p:GetNW2Int("st.peak"),math.Round(speed)))
     p:SetNW2Float("st.impact",CurTime())
 
-    if ST.ScreenImpact(p,speed,hit,factor) then
-        emitter:EmitSound("physics/glass/glass_impact_bullet"..math.random(1,4)..".wav",72,math.random(104,123),0.7)
+    local cracked,passes=ST.ScreenImpact(p,speed,hit,factor)
+    if cracked then
+        local force=speed*factor
+        local power=math.Clamp((force-160)/490,0,1)
+        emitter:EmitSound("physics/glass/glass_impact_bullet"..math.random(1,4)..".wav",
+            62+math.floor(power*10),math.random(108,124),0.32+0.38*power)
+        -- Only fresh, forceful breaks eject grit. Snapshots and pickups never do.
+        if passes>=3 and force>=320 then
+            net.Start("SmashTube.GlassChips",true)
+            net.WriteVector(point)
+            net.WriteNormal(normal)
+            net.WriteUInt(math.min(14,2+math.floor(power*6+passes*0.4)),4)
+            net.SendPVS(point)
+        end
     else
         emitter:EmitSound("physics/plastic/plastic_box_impact_soft1.wav",65,122,0.6)
     end
@@ -86,7 +100,10 @@ function ST.Contact(phone,data)
     phone.NextHit=CurTime()+0.09
     local id=data.TheirSurfaceProps
     local surface=id and id>=0 and util.GetSurfaceData(id)
-    registerHit(p,phone,speed,phone:WorldToLocal(data.HitPos),hardness(surface and surface.material))
+    local normal=data.HitNormal
+    if data.OurOldVelocity:Dot(normal)>0 then normal=-normal end
+    registerHit(p,phone,speed,phone:WorldToLocal(data.HitPos),
+        hardness(surface and surface.material),data.HitPos,normal)
 end
 
 function ST.Flick(p,a,now)
@@ -226,7 +243,7 @@ local function strike(p,power)
     p:SetNW2Int("st.hits",0)
     p:SetNW2Int("st.peak",0)
     p:SetNW2Float("st.caught",0)
-    registerHit(p,p,speed,hit,hardness(tr.MatType))
+    registerHit(p,p,speed,hit,hardness(tr.MatType),tr.HitPos,tr.HitNormal)
     p:ViewPunch(Angle(-0.7-power*2,0.3,power*1.3))
     if IsValid(tr.Entity) and tr.Entity:GetClass()=="prop_physics" then
         local body=tr.Entity:GetPhysicsObject()
@@ -344,7 +361,8 @@ function ST.Sweep(p,d,now)
     p:SetNW2Float("st.caught",0)
     p:SetNW2Int("st.hits",0)
     p:SetNW2Int("st.peak",0)
-    registerHit(p,p,speed,hit,hardness(tr.MatType))
+    local offset=math.abs(normal.x)*sweepBox.x+math.abs(normal.y)*sweepBox.y+math.abs(normal.z)*sweepBox.z
+    registerHit(p,p,speed,hit,hardness(tr.MatType),tr.HitPos-normal*offset,normal)
     p:ViewPunch(Angle(-speed*0.002,0,0))
 end
 

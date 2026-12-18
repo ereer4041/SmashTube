@@ -60,3 +60,20 @@ for i,l in ipairs(first.lines) do
     for k=1,8 do assert(l[k]==later.lines[i][k]) end
 end
 print("[SmashTube] Glass replay and intersection tests passed",#g.lines,faces)
+-- Replay a long series at a single point, even after the LCD goes black.
+for _,p in ipairs({Vector(-1.32,2.7,0.14),Vector(0,0,0.14),Vector(1.32,0,0.14)}) do
+    local pane=D.New(487)
+    local net
+    for hit=1,40 do
+        local count=net and #net.lines or 0
+        D.Impact(pane,680,p,1)
+        net=G.Build(D.Decode(D.Encode(pane)),net)
+        assert(#net.lines>count,"No growth on strike "..hit)
+    end
+    local replay=G.Build(D.Decode(D.Encode(pane)))
+    assert(#replay.lines==#net.lines and #replay.chips==#net.chips)
+    for i,l in ipairs(net.lines) do
+        for k=1,8 do assert(l[k]==replay.lines[i][k]) end
+    end
+    print("[SmashTube] 40 hits",#net.lines,#net.chips)
+end

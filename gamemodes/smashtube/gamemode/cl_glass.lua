@@ -5,7 +5,7 @@ local G={}
 SmashTube.Glass=G
 local min,max,abs,cos,sin,floor=math.min,math.max,math.abs,math.cos,math.sin,math.floor
 local tau=2*math.pi
-local maxLines,maxChips=4800,2300
+local maxLines,maxChips=6400,3200
 local function random(seed)
     local n=seed%2147483646+1
     return function()
@@ -81,7 +81,7 @@ local function segment(g,x,y,u,v,width,shine,face)
             end
         end
     end
-    if last*last*(dx*dx+dy*dy)<0.015 or #g.lines>=maxLines then return nil,true end
+    if last*last*(dx*dx+dy*dy)<0.015 or #g.lines>=g.lineLimit then return nil,true end
     if contact then cut(contact,along) end
     local line={x,y,x+last*dx,y+last*dy,width,shine,face}
     g.lines[#g.lines+1]=line
@@ -99,7 +99,7 @@ end
 -- Chips cling to the laminate. A chipped edge has a dark bed and several
 -- tilted faces that do not all catch a reflection at the same time.
 local function chip(g,x,y,a,b,c,d,light,alpha,face)
-    if #g.chips>=maxChips then return end
+    if #g.chips>=g.chipLimit then return end
     if inside(x,y) and inside(a,b) and inside(c,d)
         and inside((x+a)*0.5,(y+b)*0.5) and inside((a+c)*0.5,(b+d)*0.5)
         and inside((x+c)*0.5,(y+d)*0.5) then
@@ -148,15 +148,15 @@ local function grow(g,site,id,index)
     -- at the tip. Sparse forks leave large, readable patches of the LCD.
     local function path(x,y,a,length,width,depth,openingTip)
         local remaining=length
-        local bend=(rand()-0.5)*0.0025
+        local bend=(rand()-0.5)*(tier>4 and 0.008 or 0.0025)
         local split=12+rand()*44
         local slope=(rand()-0.5)*0.86
         local opening=0.8+rand()*0.4
         local last=openingTip or width*opening
         local forked=false
-        while remaining>0.45 and #g.lines<maxLines do
+        while remaining>0.45 and #g.lines<g.lineLimit do
             local step=min(remaining,depth==0 and 4+rand()*8 or 2+rand()*6)
-            local theta=a+(rand()-0.5)*(depth==0 and 0.075 or 0.16)
+            local theta=a+(rand()-0.5)*(tier>4 and 0.22 or depth==0 and 0.075 or 0.16)
             local u,v=x+cos(theta)*step,y+sin(theta)*step
             local kink=rand()<0.095
             local taper=min(1,(remaining-step)/32)
@@ -221,7 +221,69 @@ local function grow(g,site,id,index)
         path(x,y,angle,len,w,0)
     end
     local axis=hub.axis
-    if tier==1 then
+    if tier>4 then
+        -- Repeated hits split the larger pieces from existing seams. Starting
+        -- every ray at the crushed centre would stop it almost immediately.
+        local trunks=hub.trunks
+        local n=#trunks
+        local first=#g.lines
+        if n>0 then
+            for j=1,10 do
+                local best,score=nil,-1
+                for _=1,5 do
+                    local l=trunks[1+floor(rand()*n)]
+                    local len2=(l[3]-l[1])^2+(l[4]-l[2])^2
+                    local weight=len2/(1+(l.cuts and #l.cuts or 0))
+                    if weight>score then best,score=l,weight end
+                end
+                local t=0.15+rand()*0.7
+                local x=best[1]+(best[3]-best[1])*t
+                local y=best[2]+(best[4]-best[2])*t
+                local a=math.atan2(best[4]-best[2],best[3]-best[1])
+                local tilt=j%3==0 and 0.26+rand()*0.46 or 0.89+rand()*0.85
+                local before=#g.lines
+                path(x,y,a+sign()*tilt,36+rand()*126,0.87+rand()*0.48,0)
+                if #g.lines>before then cut(best,t) end
+                if #g.lines-first>=64 or #g.lines>=g.lineLimit then break end
+            end
+        end
+        if edge or #g.lines==first then
+            local offset=sign()*(5+rand()*min(72,tier*5))
+            fromRim(offset,axis+sign()*rand()*0.71,45+rand()*126,1.14)
+        end
+        hub.tips={}
+        -- Crush a small cluster inside the growing band around the impact.
+        -- Short cracks here stay local even when a long branch escapes.
+        local a=direction(rand())
+        local radius=(0.4+rand()*0.6)*(7+4.4*math.sqrt(tier))
+        local px,py=cx+cos(a)*radius,cy+sin(a)*radius
+        if inside(px,py) then
+            local extent=3+rand()*4
+            local ox,oy
+            for k=0,6 do
+                local dir=a+k*tau/6
+                local len=(0.52+rand()*0.66)*extent
+                local x,y=px+cos(dir)*len,py+sin(dir)*len
+                if k>0 then
+                    chip(g,px,py,ox,oy,x,y,8,189)
+                    chip(g,px,py,ox,oy,x,y,180+rand()*61,54+rand()*163,dir)
+                    if inside(x,y) then path(x,y,dir,8+rand()*19,0.84+rand()*0.58,2) end
+                end
+                ox,oy=x,y
+            end
+        end
+        for j=1,7 do
+            local x,y=cx+radius*cos(a),cy+radius*sin(a)
+            local dir=a+(rand()-0.5)*1.8
+            local dx,dy=cos(dir),sin(dir)
+            local len=1.5+rand()*5
+            chip(g,x,y,x+dx*len,y+dy*len,x-dy*2,y+dx*2,9,180)
+            chip(g,x,y,x+dx*len,y+dy*len,x-dy,y+dx,231,173,dir)
+            radius=radius+rand()*1.8
+            a=a+(rand()-0.5)*0.46
+        end
+        return
+    elseif tier==1 then
         path(cx,cy,axis,66+rand()*106,0.88+rand()*0.42,0)
         if edge then
             local side=sign()
@@ -334,8 +396,18 @@ function G.Build(s,g)
     end
     for i=#g.history+1,#s.history do
         local id=s.history:byte(i)-64
-        if #g.lines>=maxLines then break end
+        -- Reserve capacity for later strikes even if early hits were severe.
+        local remaining=SmashTube.Screen.maxTotal-i
+        g.lineLimit=maxLines-remaining*24
+        g.chipLimit=maxChips-remaining*10
         if s.sites[id] then grow(g,s.sites[id],id,i) end
+        -- Keep the first large facets as the pane splinters further. Pick
+        -- the cutoff during replay, independent of how often the phone renders.
+        if not g.facets and #g.lines>=1250 then
+            local saved={}
+            G.Facets(g,function(...) saved[#saved+1]={...} end)
+            g.facets=saved
+        end
     end
     g.history=s.history
     return g
@@ -345,6 +417,10 @@ end
 -- locally flat pieces get an extra reflection. Skip the exterior, hairline
 -- slivers, very large islands and concave pieces that cannot use a centre fan.
 function G.Facets(graph,emit)
+    if graph.facets then
+        for _,v in ipairs(graph.facets) do emit(unpack(v)) end
+        return
+    end
     local nodes,edges={},{}
     local function node(x,y)
         local id=floor(x*1000+0.5)+floor(y*1000+0.5)*300000

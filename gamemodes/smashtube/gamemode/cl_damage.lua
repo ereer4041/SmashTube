@@ -359,3 +359,34 @@ function ST.DrawScreenDamage(p,model,pos,ang,gain)
         if c and c.glass then drawGlass(c.glass,dir,ang,gain,c.stage) end
     cam.PopModelMatrix()
 end
+
+-- Lightweight flecks only. The actual damage lives in the screen snapshot.
+net.Receive("SmashTube.GlassChips",function()
+    local point,normal,count=net.ReadVector(),net.ReadNormal(),net.ReadUInt(4)
+    if EyePos():DistToSqr(point)>360^2 then return end
+    local source=point+normal*0.28
+    local emitter=ParticleEmitter(source)
+    if not emitter then return end
+    local gravity=physenv.GetGravity()
+    for i=1,count do
+        local part=emitter:Add("effects/fleck_glass"..math.random(1,3),source)
+        if part then
+            local dir=VectorRand()
+            local lateral=dir-normal*dir:Dot(normal)
+            local size=math.Rand(0.055,0.155)
+            part:SetVelocity(lateral*math.Rand(24,78)+normal*math.Rand(14,46))
+            part:SetGravity(gravity)
+            part:SetDieTime(math.Rand(0.38,0.92))
+            part:SetStartAlpha(228)
+            part:SetEndAlpha(0)
+            part:SetStartSize(size)
+            part:SetEndSize(size*0.78)
+            part:SetRoll(math.Rand(-3,3))
+            part:SetRollDelta(math.Rand(-18,18))
+            part:SetColor(192,210,222)
+            part:SetCollide(true)
+            part:SetBounce(0.27)
+        end
+    end
+    emitter:Finish()
+end)
